@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Watch the agent ride</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 15C4 9 4 6 3 2c3 3 4 7 4 13zm5 0c0-7 2-11 6-13-2 4-2 8-2 13z' fill='%239bb04a'/></svg>">
+  <link rel="stylesheet" href="../examples/tallgrass/style.css">
+  <link rel="stylesheet" href="watch.css">
+</head>
+<body data-state="playing">
+  <canvas id="view" aria-label="The ride"></canvas>
+
+  <div id="hud">
+    <div id="speed"><b id="kmh">0</b> km/h<span id="rate"></span><span id="total"></span></div>
+    <div id="trick"></div>
+  </div>
+
+  <form id="choose" aria-label="What to watch">
+    <label>Training <select id="run"></select></label>
+    <label>Ride <select id="ride"></select></label>
+    <p id="about" role="status">Loading…</p>
+  </form>
+
+  <div id="deck" hidden>
+    <div id="buttons">
+      <button id="play" type="button">Pause</button>
+      <button id="again" type="button" class="quiet">From the start</button>
+      <button id="camera" type="button" class="quiet">First person</button>
+      <label>Speed <select id="tempo"><option value="0.5">Half</option><option value="1" selected>Normal</option><option value="2">Double</option></select></label>
+      <span id="action"></span>
+    </div>
+    <canvas id="chart" role="slider" tabindex="0" aria-label="Moment of the ride" aria-valuemin="0"></canvas>
+  </div>
+  <script type="module" src="watch.js"></script>
+</body>
+</html>

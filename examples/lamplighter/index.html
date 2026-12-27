@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Lamplighter, a Basalt engine demo</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%23f2a65a'/></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-state="loading">
+  <canvas id="view" aria-label="Game view"></canvas>
+
+  <div id="hud" aria-hidden="true">
+    <div id="progress">
+      <div id="lamps"></div>
+      <div id="sparks"></div>
+    </div>
+    <div id="time">0:00.0</div>
+  </div>
+  <p id="toast" role="status"></p>
+  <pre id="stats" hidden></pre>
+
+  <div id="touch" hidden>
+    <div id="stick"><i></i></div>
+    <button id="hop" type="button">Jump</button>
+    <button id="halt" type="button">Pause</button>
+  </div>
+
+  <main id="panel">
+    <h1 id="heading">Lamplighter</h1>
+    <p id="message">Loading…</p>
+    <dl id="results" hidden></dl>
+    <div id="actions">
+      <button id="primary" type="button" hidden>Play</button>
+      <button id="restart" type="button" class="quiet" hidden>Start over</button>
+    </div>
+    <dl id="controls">
+      <div><dt>Roll</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys</dd></div>
+      <div><dt>Jump</dt><dd><kbd>Space</kbd></dd></div>
+      <div><dt>Look</dt><dd>Mouse, wheel to zoom</dd></div>
+      <div><dt>Back to last lamp</dt><dd><kbd>R</kbd></dd></div>
+      <div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div>
+    </dl>
+    <div id="settings">
+      <label>Graphics
+        <select id="quality">
+          <option value="low">Low</option>
+          <option value="medium">Medium</option>
+          <option value="high">High</option>
+        </select>
+      </label>
+      <label><input id="sound" type="checkbox" checked> Sound</label>
+      <label><input id="colliders" type="checkbox"> Show colliders and stats</label>
+    </div>
+  </main>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>

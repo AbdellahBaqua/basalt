@@ -1,0 +1,233 @@
+:root {
+  --cream: #fbeeda;
+  --cream-dim: #e6cfb4;
+  --ember: #f2a65a;
+  --night: #2a1d26;
+  --shade: rgb(42 29 38 / 0.72);
+  --text: Candara, Optima, 'Gill Sans', 'Segoe UI', sans-serif;
+  --display: Constantia, 'Iowan Old Style', 'Palatino Linotype', Palatino, serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--night);
+  color: var(--cream);
+  font: 1.0625rem/1.45 var(--text);
+  font-variant-numeric: lining-nums;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+}
+
+[hidden] { display: none !important; }
+
+/* ---- In play ---- */
+
+#hud {
+  position: fixed;
+  inset: 0;
+  padding: max(1.25rem, env(safe-area-inset-top)) max(1.5rem, env(safe-area-inset-right)) 0 max(1.5rem, env(safe-area-inset-left));
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  pointer-events: none;
+  text-shadow: 0 1px 6px rgb(42 29 38 / 0.8);
+}
+
+#lamps { display: flex; gap: 0.5rem; margin-bottom: 0.4rem; }
+
+#lamps i {
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 50%;
+  border: 2px solid var(--cream);
+  background: rgb(42 29 38 / 0.45);
+}
+
+#lamps i.lit {
+  border-color: #ffd9a0;
+  background: var(--ember);
+  box-shadow: 0 0 14px 2px rgb(255 160 74 / 0.75);
+}
+
+#time {
+  font-size: 1.6rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: 12%;
+  max-width: min(34rem, 88vw);
+  margin: 0;
+  padding: 0.55rem 1.1rem;
+  transform: translateX(-50%);
+  border-radius: 0.4rem;
+  background: var(--shade);
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.25s;
+  pointer-events: none;
+}
+
+#toast.on { opacity: 1; }
+
+#stats {
+  position: fixed;
+  left: 1.5rem;
+  bottom: 1.25rem;
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.3rem;
+  background: var(--shade);
+  font: 0.8125rem/1.5 Consolas, ui-monospace, monospace;
+  pointer-events: none;
+}
+
+/* ---- Title, pause and finish ---- */
+
+#panel {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(30rem, 100vw);
+  max-height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 2rem clamp(1.5rem, 5vw, 3.5rem);
+  background: linear-gradient(90deg, rgb(42 29 38 / 0.9), rgb(42 29 38 / 0.74));
+}
+
+body[data-state='playing'] #panel { display: none; }
+body:not([data-state='playing']) #toast { display: none; }
+body[data-state='title'] #hud, body[data-state='loading'] #hud, body[data-state='error'] #hud { display: none; }
+
+/* The time and lamps would sit under the panel; the finish screen repeats what matters. */
+body[data-state='paused'] #progress, body[data-state='won'] #hud { visibility: hidden; }
+
+h1 {
+  margin: 0;
+  font: 400 clamp(2.75rem, 7vw, 3.9rem) / 1.05 var(--display);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+#message { margin: 0.9rem 0 1.6rem; max-width: 24rem; color: var(--cream-dim); }
+body[data-state='error'] #message { color: var(--cream); white-space: pre-wrap; }
+body[data-state='error'] #controls, body[data-state='error'] #settings,
+body[data-state='loading'] #controls, body[data-state='loading'] #settings { display: none; }
+
+#results { margin: 0 0 1.75rem; }
+#results div { display: flex; justify-content: space-between; padding: 0.45rem 0; border-bottom: 1px solid rgb(251 238 218 / 0.22); }
+#results dt { color: var(--cream-dim); }
+#results dd { margin: 0; font-variant-numeric: tabular-nums lining-nums; }
+
+#actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+
+button {
+  padding: 0.7rem 1.7rem;
+  border: 0;
+  border-radius: 0.35rem;
+  background: var(--ember);
+  color: var(--night);
+  font: 700 1.0625rem/1.2 var(--text);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:hover { background: #ffbd78; }
+button:active { background: #dd8f45; }
+
+button.quiet { background: transparent; color: var(--cream); box-shadow: inset 0 0 0 1.5px rgb(251 238 218 / 0.55); }
+button.quiet:hover { background: rgb(251 238 218 / 0.12); }
+
+:is(button, select, input):focus-visible { outline: 3px solid #ffe2b8; outline-offset: 3px; }
+
+#controls { margin: 2.25rem 0 0; font-size: 1rem; }
+#controls div { display: grid; grid-template-columns: 9.5rem 1fr; padding: 0.22rem 0; }
+#controls dt { color: var(--cream-dim); }
+#controls dd { margin: 0; }
+
+kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  margin-right: 0.2rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 0.25rem;
+  background: rgb(251 238 218 / 0.16);
+  font: inherit;
+  font-size: 0.92em;
+  text-align: center;
+}
+
+#settings { display: flex; flex-wrap: wrap; gap: 0.6rem 1.5rem; margin-top: 1.75rem; font-size: 1rem; }
+#settings label { display: inline-flex; align-items: center; gap: 0.5rem; }
+#settings input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--ember); }
+
+select {
+  padding: 0.3rem 0.5rem;
+  border: 1px solid rgb(251 238 218 / 0.5);
+  border-radius: 0.3rem;
+  background: var(--night);
+  color: var(--cream);
+  font: inherit;
+}
+
+/* ---- Touch ---- */
+
+#touch { position: fixed; inset: 0; pointer-events: none; }
+body:not([data-state='playing']) #touch { display: none; }
+
+#stick {
+  position: absolute;
+  left: max(1.5rem, env(safe-area-inset-left));
+  bottom: max(1.5rem, env(safe-area-inset-bottom));
+  width: 8.5rem;
+  height: 8.5rem;
+  border-radius: 50%;
+  border: 2px solid rgb(251 238 218 / 0.5);
+  background: rgb(42 29 38 / 0.3);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+#stick i {
+  position: absolute;
+  inset: 0;
+  width: 3.5rem;
+  height: 3.5rem;
+  margin: auto;
+  border-radius: 50%;
+  background: rgb(251 238 218 / 0.75);
+}
+
+#hop, #halt { position: absolute; right: max(1.5rem, env(safe-area-inset-right)); pointer-events: auto; }
+#hop { bottom: max(2.5rem, env(safe-area-inset-bottom)); width: 6rem; height: 6rem; padding: 0; border-radius: 50%; }
+#halt { top: 4rem; padding: 0.5rem 0.9rem; background: var(--shade); color: var(--cream); }
+
+@media (pointer: coarse) {
+  #controls { display: none; }
+  #toast { bottom: 42%; }
+}
+
+@media (max-height: 40rem) {
+  #panel { justify-content: flex-start; }
+  #controls { margin-top: 1.4rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #toast { transition: none; }
+}

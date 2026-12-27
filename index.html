@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tallgrass, a Basalt engine demo</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 15C4 9 4 6 3 2c3 3 4 7 4 13zm5 0c0-7 2-11 6-13-2 4-2 8-2 13z' fill='%239bb04a'/></svg>">
+  <link rel="stylesheet" href="examples/tallgrass/style.css">
+</head>
+<body data-state="loading">
+  <canvas id="view" aria-label="Game view"></canvas>
+
+  <div id="pain"></div>
+  <div id="hud">
+    <div id="tally"><div><b id="count">0</b>felled</div><div><b id="coins">0</b>coins</div></div>
+    <div id="trick"></div>
+    <div id="prompt" hidden><kbd>E</kbd>Browse cigarettes</div>
+    <div id="sight" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <svg id="mark" viewBox="0 0 26 26" fill="none" aria-hidden="true"><path d="M3 3l6 6M23 3l-6 6M3 23l6-6M23 23l-6-6"/></svg>
+    <div id="vitals">
+      <span id="healthLabel">Health</span>
+      <div id="health" role="meter" aria-labelledby="healthLabel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i></div>
+    </div>
+    <div id="pace">0 km/h</div>
+    <div id="weapon">
+      <div id="rounds"><span id="left">12</span> <small>/ 12</small></div>
+      <div id="name">Pistol</div>
+    </div>
+  </div>
+  <p id="toast" role="status"></p>
+  <pre id="stats" hidden></pre>
+
+  <!-- YouTube's rules: always visible while it plays, at least 200 by 200 pixels, nothing on top. -->
+  <div id="player" hidden></div>
+
+  <main id="panel">
+   <section id="home">
+    <h1 id="heading">Tallgrass</h1>
+    <p id="message">Loading…</p>
+    <dl id="results" hidden></dl>
+    <div id="actions">
+      <button id="primary" type="button" hidden>Play</button>
+      <button id="restart" type="button" class="quiet" hidden>Start over</button>
+      <button id="openMusic" type="button" class="quiet" hidden>Music</button>
+    </div>
+    <dl id="controls">
+      <div><dt>Move</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dd></div>
+      <div><dt>Glide</dt><dd>Hold <kbd>Shift</kbd>and look to steer</dd></div>
+      <div><dt>Jump</dt><dd><kbd>Space</kbd></dd></div>
+      <div><dt>Tricks</dt><dd><kbd>E</kbd>in a glide, or with <kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dd></div>
+      <div><dt>Spin</dt><dd>Turn all the way around in the air</dd></div>
+      <div><dt>Attack</dt><dd>Left mouse button</dd></div>
+      <div><dt>Aim, parry</dt><dd>Right mouse button</dd></div>
+      <div><dt>Swap, reload</dt><dd><kbd>1</kbd><kbd>2</kbd>or mouse wheel, <kbd>R</kbd></dd></div>
+      <div><dt>Flashlight</dt><dd><kbd>T</kbd></dd></div>
+      <div><dt>Smoke</dt><dd><kbd>F</kbd> to light up, hold it to inhale</dd></div>
+      <div><dt>Shop</dt><dd><kbd>E</kbd>at a stall with a red flag</dd></div>
+      <div><dt>Music</dt><dd><kbd>M</kbd>to choose, <kbd>N</kbd>to skip</dd></div>
+      <div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div>
+    </dl>
+    <div id="settings">
+      <label>Graphics
+        <select id="quality">
+          <option value="low">Low</option>
+          <option value="medium">Medium</option>
+          <option value="high">High</option>
+        </select>
+      </label>
+      <label>Mouse speed <input id="mouse" type="range" min="0.3" max="2.5" step="0.1" value="1"></label>
+      <label><input id="sound" type="checkbox" checked> Sound</label>
+      <label><input id="colliders" type="checkbox"> Show colliders and stats</label>
+    </div>
+   </section>
+
+   <section id="shop" hidden>
+    <h1>Cigarettes</h1>
+    <p id="purse" class="lead"></p>
+    <ul id="brands"></ul>
+    <button id="leaveShop" type="button">Back to the field</button>
+   </section>
+
+   <section id="music" hidden>
+    <h1>Music</h1>
+    <form id="addForm">
+      <label for="link">Paste a YouTube link, or type a song to look it up</label>
+      <div><input id="link" type="text" autocomplete="off" spellcheck="false"><button id="add" type="submit">Add and play</button></div>
+    </form>
+    <p id="status" role="status"></p>
+    <ul id="tracks"></ul>
+    <p id="noTracks" class="lead" hidden>No songs yet. Links to playlists work too.</p>
+    <div id="transport">
+      <button id="previous" type="button" class="quiet">Previous</button>
+      <button id="toggle" type="button" class="quiet">Play</button>
+      <button id="next" type="button" class="quiet">Next</button>
+      <button id="stop" type="button" class="quiet" hidden>Close player</button>
+    </div>
+    <label id="loudness">Volume <input id="volume" type="range" min="0" max="100" value="50"></label>
+    <button id="leaveMusic" type="button">Done</button>
+   </section>
+  </main>
+
+  <script>
+    // Browsers refuse to load the game's modules from a file, so say what to do instead.
+    if (location.protocol === 'file:') {
+      document.body.dataset.state = 'error';
+      document.getElementById('message').textContent = 'This page has to come from a web server.\nRun "npm start" in the project folder, then open http://localhost:5173';
+    }
+  </script>
+  <script type="module" src="examples/tallgrass/main.js"></script>
+</body>
+</html>

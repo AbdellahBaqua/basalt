@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hello, Basalt</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #10141a; }
+    canvas { display: block; width: 100%; height: 100%; }
+  </style>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <script type="module">
+    import {
+      Engine, Scene, Component, Camera, Light, MeshRenderer, Geometry, Material, RigidBody, Shapes, Random,
+    } from '../src/index.js';
+
+    const engine = new Engine({ canvas: document.getElementById('view') });
+    const scene = engine.setScene(new Scene());
+
+    scene.create({ position: [0, 5, 11], rotation: [-18, 0, 0], components: [new Camera()] });
+    scene.create({ rotation: [-45, 35, 0], components: [new Light({ type: 'directional', color: '#fff1dc', intensity: 4 })] });
+
+    scene.create({
+      position: [0, -0.5, 0],
+      components: [
+        new MeshRenderer({ geometry: Geometry.box([30, 1, 30]), material: new Material({ color: '#7f8c8d', roughness: 0.9 }) }),
+        new RigidBody({ type: 'static', shape: Shapes.box([30, 1, 30]) }),
+      ],
+    });
+
+    // A game object is an entity with components, and behavior is a class with the hooks you need.
+    class Jumper extends Component {
+      strength = 5;
+      onUpdate() {
+        if (this.engine.input.wasPressed('jump')) this.entity.get(RigidBody).body.applyImpulse({ x: 0, y: this.strength, z: 0 });
+      }
+    }
+
+    const random = new Random(4);
+    const geometry = Geometry.roundedBox([1, 1, 1], 0.08);
+    for (let i = 0; i < 12; i++) {
+      scene.create({
+        position: [random.range(-2, 2), 2 + i * 1.2, random.range(-2, 2)],
+        rotation: [random.range(0, 360), random.range(0, 360), 0],
+        components: [
+          new MeshRenderer({ geometry, material: new Material({ color: random.pick(['#c0563b', '#e0a458', '#3d6b72', '#ede3d0']) }) }),
+          new RigidBody({ shape: Shapes.box([1, 1, 1]), mass: 1 }),
+          new Jumper(),
+        ],
+      });
+    }
+
+    engine.start();
+    window.engine = engine; // For poking around in the console.
+  </script>
+</body>
+</html>

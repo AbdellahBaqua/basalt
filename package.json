@@ -1,0 +1,14 @@
+{
+  "name": "basalt-engine",
+  "version": "0.1.0",
+  "description": "A small 3D game engine for the browser: WebGL2, no dependencies, no build step.",
+  "type": "module",
+  "private": true,
+  "exports": "./src/index.js",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "train": "node training/train.mjs",
+    "test": "node --test"
+  }
+}

@@ -1,6 +1,7 @@
 // Turns what happened in the training environment back into the game that people see.
 import { MOVES, Pilot, STEPS, observe, SEEN } from './pilot.js';
 import { KEPT } from './env.js';
+import { complete } from './settings.js';
 
 /** Farther than this from the recording, in meters, and the player is put back on it. */
 const DRIFT = 0.05;
@@ -15,7 +16,10 @@ const DRIFT = 0.05;
  *   replay.begin(game);
  */
 export class Replay {
-  constructor({ seed, yaw, actions, states }) {
+  constructor({ seed, yaw, actions, states, events = [], settings = { cooldown: 0 } }) {
+    /** What the agent was trained with. The first recordings are from before there was a cooldown, or a choice. */
+    this.settings = complete(settings);
+    this.events = events;
     this.seed = seed;
     this.yaw = yaw;
     this.actions = actions.split(' ').map((a) => [...a].map(Number));
@@ -35,9 +39,13 @@ export class Replay {
     this.game = game;
     this.pilot.tricks = game.tricks;
     this.pilot.eyes = game.eyes;
+    game.hero.jumpCooldown = this.settings.cooldown;
     game.hero.yaw = this.yaw;
     if (game.eyes) game.eyes.yaw = this.yaw;
   }
+
+  /** Whole decisions that have been carried out. */
+  get done() { return Math.min(this.length, Math.floor(this.pilot._tick / STEPS)); }
 
   get over() { return this.pilot._tick >= this.length * STEPS; }
 
@@ -45,11 +53,12 @@ export class Replay {
 
   /** Jumps to the n-th decision. */
   seek(n) {
-    const { pilot, game: { tricks } } = this;
+    const { pilot, game: { hero, tricks } } = this;
     pilot.count = Math.max(0, Math.min(this.length - 1, n));
     pilot._tick = pilot.count * STEPS;
     tricks.trick = tricks._air = tricks._queued = null;
     tricks._boost = tricks._lost = 0;
+    hero._sinceJump = hero._sinceTakeoff = Infinity;
     this._put(pilot.count);
   }
 
@@ -69,15 +78,22 @@ export class Replay {
   }
 }
 
-/** Lets a trained agent ride in a game by itself, on any land. */
-export function driveWith(policy) {
-  const pilot = new Pilot(), seen = new Float32Array(SEEN);
+/** Lets a trained agent ride in a game by itself, on any land, by the rules it was trained with. */
+export function driveWith(policy, settings) {
+  const pilot = new Pilot(), seen = new Float32Array(SEEN), speeds = [];
   return {
     pilot,
+    settings: complete(settings),
+    /** The speed in m/s at every decision so far. */
+    speeds,
     begin(game) {
       pilot.tricks = game.tricks;
       pilot.eyes = game.eyes;
-      pilot.choose = () => policy.act(observe(game, pilot, seen));
+      game.hero.jumpCooldown = this.settings.cooldown;
+      pilot.choose = () => {
+        speeds.push(game.hero.speedOverGround);
+        return policy.act(observe(game, pilot, seen));
+      };
     },
   };
 }

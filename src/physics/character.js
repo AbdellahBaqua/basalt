@@ -20,6 +20,8 @@ export class CharacterController extends Component {
   coyoteTime = 0.1;
   /** A jump requested this long before landing still counts, in seconds. */
   jumpBuffer = 0.12;
+  /** Time from one jump to the next, in seconds. */
+  jumpCooldown = 0;
   /** Slopes steeper than this many degrees can't be walked on. */
   maxSlope = 50;
 
@@ -30,6 +32,7 @@ export class CharacterController extends Component {
 
   _sinceGround = Infinity;
   _sinceJump = Infinity;
+  _sinceTakeoff = Infinity;
 
   onAttach() {
     this.body = this.entity.get(RigidBody)?.body ?? this.entity.add(new RigidBody({
@@ -44,6 +47,9 @@ export class CharacterController extends Component {
 
   jump() { this._sinceJump = 0; }
 
+  /** Seconds until the next jump is possible. */
+  get jumpWait() { return Math.max(0, this.jumpCooldown - this._sinceTakeoff); }
+
   /** Updates `grounded` and returns the contact underfoot, if any. Subclasses with their own way of moving can use it. */
   findGround(dt) {
     const ground = this.body.groundContact(Math.cos((this.maxSlope * Math.PI) / 180));
@@ -56,13 +62,15 @@ export class CharacterController extends Component {
 
   /** Jumps if that was asked for a moment ago and there was footing a moment ago. */
   tryJump(dt, baseSpeed = 0) {
-    const jumping = this._sinceJump <= this.jumpBuffer && this._sinceGround <= this.coyoteTime;
+    const jumping = this._sinceJump <= this.jumpBuffer && this._sinceGround <= this.coyoteTime && this.jumpWait <= 1e-9;
     if (jumping) {
       this.body.velocity.y = baseSpeed + Math.sqrt(2 * -this.scene.physics.gravity.y * this.jumpHeight);
       this._sinceJump = this._sinceGround = Infinity;
+      this._sinceTakeoff = 0;
       this.grounded = false;
     }
     this._sinceJump += dt;
+    this._sinceTakeoff += dt;
     return jumping;
   }
 

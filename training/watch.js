@@ -2,20 +2,24 @@
 // both played in the real game.
 import { Engine } from '../src/index.js';
 import { buildGame } from '../examples/tallgrass/game.js';
-import { DECISION_TIME, PAR, pointsAt } from './pilot.js';
+import { Panel, inWords } from './panel.js';
+import { DECISION_TIME } from './pilot.js';
 import { Policy } from './policy.js';
 import { Replay, describe, driveWith } from './replay.js';
 import { Chase, Rider } from './rider.js';
+import { complete, pointsAt, pointsFor } from './settings.js';
 
 const $ = (id) => document.getElementById(id);
 const LIVE = 'live';
 const signed = (n, digits = 0) => `${n < 0 ? '−' : '+'}${Math.abs(n).toFixed(digits)}`;
 const decisions = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} million decisions` : `${Math.round(n / 1000)},000 decisions`);
 
-let engine, game, replay, pilot, chase, rider, runs = [];
-/** Speed in m/s at every decision, for the chart. */
-let speeds = [];
-let points = 0, outside = true, trickTimer = 0;
+let engine, game, replay, pilot, chase, rider, panel, runs = [];
+/** Speed in m/s at every decision, and `[decision, tricks landed, crashes]` for whenever something happened. */
+let speeds = [], events = [];
+/** What there is to say about the ride, as a function because the points depend on the settings. */
+let about = () => '';
+let outside = true, trickTimer = 0;
 
 async function load(path) {
   const response = await fetch(path, { cache: 'no-store' });
@@ -54,18 +58,24 @@ async function chooseRide(file) {
   const base = `runs/${encodeURIComponent($('run').value)}`;
   try {
     if (file === LIVE) {
-      const { policy, score } = await load(`${base}/policy.json`), driver = driveWith(Policy.from(policy));
+      const { policy, score, settings } = await load(`${base}/policy.json`), driver = driveWith(Policy.from(policy), settings);
       begin(null, driver, Math.floor(Math.random() * 2 ** 32));
-      say(`It has never seen this land. On the test lands it averages ${signed(score.points, 1)} points per second at ${score.kmh.toFixed(0)} km/h.`);
+      about = () => `It has never seen this land. On the test lands it averages ${score.kmh.toFixed(0)} km/h, with ${score.tricks.toFixed(0)} tricks landed and ${score.bails.toFixed(0)} crashes a minute.${trainedWith(settings)}`;
     } else {
       const recording = await load(`${base}/replays/${file}`);
       begin(new Replay(recording), null, recording.seed);
-      say(`${signed(recording.points)} points in ${Math.round(recording.seconds)} seconds. Average ${recording.kmh.toFixed(0)} km/h, top ${recording.topKmh.toFixed(0)} km/h, ${recording.tricks} tricks landed, ${recording.bails} bailed.`);
+      about = () => `${signed(pointsUntil(replay.length))} points in ${Math.round(recording.seconds)} seconds. Average ${recording.kmh.toFixed(0)} km/h, top ${recording.topKmh.toFixed(0)} km/h, ${recording.tricks} tricks landed, ${recording.bails} crashes.${trainedWith(recording.settings)}`;
     }
+    say(about());
   } catch (error) {
     console.error(error);
     say(error.message, true);
   }
+}
+
+function trainedWith(settings) {
+  const words = inWords(complete(settings));
+  return words ? ` Trained with ${words}.` : '';
 }
 
 // ---- The ride ----
@@ -83,12 +93,15 @@ function begin(nextReplay, driver, seed) {
   chase = eyes.entity.add(new Chase({ hero, camera: eyes.camera }));
   eyes.motion = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.25 : 1;
   eyes.pitch = -0.12;
+  // A recording brings its own list of what happened.
+  const note = (landed, crashes) => { if (!replay) events.push([pilot.count - 1, landed, crashes]); };
   tricks.onTrick = (names) => announce(names.join(' + '));
-  tricks.onLanded = ({ names, gain }) => announce(names.join(' + '), `+${Math.round(gain * 3.6)} km/h`);
-  tricks.onBail = () => announce('Bailed', '', true);
+  tricks.onLanded = ({ names, gain }) => { note(names.length, 0); announce(names.join(' + '), `+${Math.round(gain * 3.6)} km/h`); };
+  tricks.onBail = () => { note(0, 1); announce('Bailed', '', true); };
   $('trick').classList.remove('on');
-  speeds = replay ? Array.from({ length: replay.length + 1 }, (_, n) => replay.speedAt(n)) : [];
-  points = 0;
+  speeds = replay ? Array.from({ length: replay.length + 1 }, (_, n) => replay.speedAt(n)) : driver.speeds;
+  events = replay ? replay.events : [];
+  recount();
   $('chart').classList.toggle('live', !replay);
   $('chart').tabIndex = replay ? 0 : -1;
   $('deck').hidden = false;
@@ -124,7 +137,27 @@ function seek(n) {
   game.tricks._up.set(0, 1, 0);
 }
 
-const setTempo = () => { game.scene.timeScale = Number($('tempo').value); };
+function setTempo() {
+  const tempo = Number($('tempo').value);
+  game.scene.timeScale = tempo;
+  // Enough physics steps in one frame to keep up at 10 frames per second.
+  game.scene.maxSubSteps = Math.max(6, Math.ceil(tempo * 6));
+}
+
+// ---- Points, by the reward in the settings panel ----
+
+const tally = { n: 0, event: 0, points: 0 };
+const recount = () => Object.assign(tally, { n: 0, event: 0, points: 0 });
+
+/** The points for the first `n` decisions. It goes on from where the last call stopped, since a live ride has no end. */
+function pointsUntil(n) {
+  if (n < tally.n) recount();
+  for (; tally.n < n; tally.n++) {
+    tally.points += pointsAt(speeds[tally.n], panel.settings) * DECISION_TIME;
+    for (; events[tally.event]?.[0] <= tally.n; tally.event++) tally.points += pointsFor(events[tally.event][1], events[tally.event][2], panel.settings);
+  }
+  return tally.points;
+}
 
 function announce(text, detail = '', failed = false) {
   const line = document.createElement('span');
@@ -138,14 +171,17 @@ function announce(text, detail = '', failed = false) {
 
 // ---- The chart: speed over time, against the speed that is worth nothing ----
 
-const TOP = 150, WINDOW = 600;
+const WINDOW = 600;
 
 function drawChart(now) {
+  const { par: PAR } = panel.settings;
   const canvas = $('chart'), scale = devicePixelRatio, w = Math.round(canvas.clientWidth * scale), h = Math.round(canvas.clientHeight * scale);
   if (!w) return;
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   const c = canvas.getContext('2d'), from = replay ? 0 : Math.max(0, speeds.length - WINDOW), length = replay ? speeds.length : WINDOW;
-  const x = (n) => ((n - from) / (length - 1)) * w, y = (kmh) => h - (Math.min(kmh, TOP) / TOP) * h, par = y(PAR);
+  let top = Math.max(150, PAR * 1.15);
+  for (let n = from; n < speeds.length; n++) top = Math.max(top, speeds[n] * 3.6);
+  const x = (n) => ((n - from) / (length - 1)) * w, y = (kmh) => h - (kmh / top) * h, par = y(PAR);
   c.clearRect(0, 0, w, h);
   c.fillStyle = 'rgb(20 22 12 / 0.55)';
   c.fillRect(0, 0, w, h);
@@ -167,7 +203,7 @@ function drawChart(now) {
   c.font = `${12 * scale}px Candara, Optima, sans-serif`;
   c.shadowColor = 'rgb(20 22 12)';
   c.shadowBlur = 4 * scale;
-  c.fillText(`${PAR} km/h`, 6 * scale, par - 5 * scale);
+  c.fillText(`${PAR} km/h`, 6 * scale, Math.min(par - 5 * scale, h - 5 * scale));
   c.shadowBlur = 0;
   if (replay) c.fillRect(Math.round(x(now)) - scale, 0, 2 * scale, h);
 }
@@ -181,19 +217,12 @@ function update(id, value) {
 
 function onFrame() {
   if (!game) return;
-  const now = Math.min(pilot.count, replay?.length ?? Infinity), speed = game.hero.speedOverGround;
-  if (!replay) {
-    while (speeds.length < pilot.count) { speeds.push(speed); points += pointsAt(speed) * DECISION_TIME; }
-  } else if (shown.count !== now) {
-    shown.count = now;
-    points = 0;
-    for (let n = 0; n < now; n++) points += pointsAt(speeds[n]) * DECISION_TIME;
-  }
-  const rate = Math.round(speed * 3.6) - PAR;
+  const now = Math.min(pilot.count, replay?.length ?? speeds.length), speed = game.hero.speedOverGround;
+  const rate = pointsAt(Math.round(speed * 3.6) / 3.6, panel.settings);
   update('kmh', String(Math.round(speed * 3.6)));
-  update('rate', `${signed(rate)} points per second`);
+  update('rate', `${signed(rate, Number.isInteger(Math.round(rate * 1e6) / 1e6) ? 0 : 1)} points per second`);
   $('rate').className = rate < 0 ? 'loss' : 'gain';
-  update('total', `${signed(points)} in total`);
+  update('total', `${signed(pointsUntil(now))} in total`);
   update('action', `Decides: ${describe(pilot.action)}`);
   $('chart').setAttribute('aria-valuenow', String(Math.round(now * DECISION_TIME)));
   $('chart').setAttribute('aria-valuetext', `${Math.round(now * DECISION_TIME)} seconds, ${Math.round(speed * 3.6)} km/h`);
@@ -201,7 +230,24 @@ function onFrame() {
   if (replay?.over && !engine.paused) pause(true);
 }
 
+/** Shows or hides the settings. */
+function tune(on) {
+  $('tune').hidden = !on;
+  $('open').setAttribute('aria-expanded', String(on));
+  document.body.classList.toggle('tuning', on);
+}
+
 function setupPage() {
+  panel = new Panel({
+    parts: $('parts'), command: $('command'), name: $('name'), copy: $('copy'), reset: $('reset'),
+    onChange: () => {
+      recount();
+      if (game && !$('about').classList.contains('problem')) say(about());
+    },
+  });
+  $('open').addEventListener('click', () => tune($('tune').hidden));
+  $('tune').addEventListener('keydown', (e) => { if (e.key === 'Escape') { tune(false); $('open').focus(); } });
+  new ResizeObserver(() => document.documentElement.style.setProperty('--deck', `${$('deck').offsetHeight}px`)).observe($('deck'));
   $('choose').addEventListener('submit', (e) => e.preventDefault());
   $('run').addEventListener('change', () => chooseRun($('run').value));
   $('ride').addEventListener('change', () => chooseRide($('ride').value));

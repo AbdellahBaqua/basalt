@@ -1,10 +1,9 @@
 // The game as a training environment: the same land, physics and tricks, with everything that is only there to be seen
 // or heard left out. Forgetting that much changes nothing about the ride, which tests/training.test.mjs checks.
 import { buildGame } from '../examples/tallgrass/game.js';
-import { DECISION_TIME, Pilot, SEEN, STEPS, STEP_TIME, observe, pointsAt } from './pilot.js';
+import { DECISION_TIME, Pilot, SEEN, STEPS, STEP_TIME, observe } from './pilot.js';
+import { DEFAULTS, pointsAt, pointsFor } from './settings.js';
 
-/** Decisions in one ride: a minute. */
-export const RIDE = 600;
 /** Numbers kept about the player at every decision of a recording. */
 export const KEPT = 8;
 
@@ -13,11 +12,13 @@ export const KEPT = 8;
  *   let seen = env.reset(1234);
  *   while (!env.over) { const points = env.step([turn, lean, move]); seen = env.seen; }
  *
- * A ride always lasts a whole minute, even after a crash. Ending it early would teach an agent that is losing points to
+ * A ride always has its full length, even after a crash. Ending it early would teach an agent that is losing points to
  * crash on purpose.
  */
 export class GlideEnv {
-  constructor({ ride = RIDE } = {}) {
+  /** `ride` is the number of decisions in a ride, if it isn't to come from the settings. */
+  constructor({ settings = DEFAULTS, ride = Math.round(settings.ride / DECISION_TIME) } = {}) {
+    this.settings = settings;
     this.ride = ride;
     this.seen = new Float32Array(SEEN);
     this.game = null;
@@ -29,12 +30,21 @@ export class GlideEnv {
     this.pilot = new Pilot();
     this.game = buildGame({ seed, view: false, driver: this.pilot });
     this.pilot.tricks = this.game.tricks;
+    this.game.hero.jumpCooldown = this.settings.cooldown;
     if (yaw !== null) this.game.hero.yaw = yaw;
     this.pilot.choose = () => this._action;
     this.landed = {};
     this.bails = 0;
-    this.game.tricks.onLanded = ({ names }) => { for (const n of names) this.landed[n] = (this.landed[n] ?? 0) + 1; };
-    this.game.tricks.onBail = () => { this.bails++; };
+    /** `[decision, tricks landed, crashes]` for each time something happened. */
+    this.events = [];
+    this.game.tricks.onLanded = ({ names }) => {
+      for (const n of names) this.landed[n] = (this.landed[n] ?? 0) + 1;
+      this.events.push([this.count, names.length, 0]);
+    };
+    this.game.tricks.onBail = () => {
+      this.bails++;
+      this.events.push([this.count, 0, 1]);
+    };
     this.seed = seed;
     this.firstYaw = this.game.hero.yaw;
     this.count = 0;
@@ -44,19 +54,20 @@ export class GlideEnv {
 
   get over() { return this.count >= this.ride; }
 
-  /** Carries out one decision and returns the points it earned: the speed above or below par, times the time it took. */
+  /** Carries out one decision and returns the points it earned. */
   step(action) {
-    const { scene, hero } = this.game;
+    const { game: { scene, hero }, settings, events } = this, before = events.length;
     this._action = action;
     let points = 0;
     for (let i = 0; i < STEPS; i++) {
       scene.fixedUpdate(STEP_TIME);
       const speed = hero.speedOverGround;
-      points += pointsAt(speed) * STEP_TIME;
+      points += pointsAt(speed, settings) * STEP_TIME;
       this.meters += speed * STEP_TIME;
       if (speed > this.top) this.top = speed;
     }
     scene.update(DECISION_TIME);
+    for (let i = before; i < events.length; i++) points += pointsFor(events[i][1], events[i][2], settings);
     this.count++;
     this.points += points;
     observe(this.game, this.pilot, this.seen);
@@ -95,5 +106,11 @@ export function playRide(env, seed, choose, { record = false, yaw = null } = {})
   if (!record) return out;
   env.state(states, env.count * KEPT);
   // Whole millimeters and thousandths keep the file small.
-  return { ...out, recording: { version: 1, ...out, yaw: env.firstYaw, actions: actions.map((a) => a.join('')).join(' '), states: [...states].map((v) => Math.round(v * 1000) / 1000) } };
+  return {
+    ...out,
+    recording: {
+      version: 2, ...out, settings: env.settings, yaw: env.firstYaw, events: env.events,
+      actions: actions.map((a) => a.join('')).join(' '), states: [...states].map((v) => Math.round(v * 1000) / 1000),
+    },
+  };
 }

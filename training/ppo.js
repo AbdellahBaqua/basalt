@@ -1,30 +1,24 @@
 // PPO, "proximal policy optimization": play for a while, see which decisions turned out better than expected, make those
 // a little likelier, and repeat. This file holds what one thread does; train.mjs leads the threads.
 import { Random } from '../src/index.js';
-import { GlideEnv, RIDE } from './env.js';
-import { CHOICES, SEEN } from './pilot.js';
+import { GlideEnv } from './env.js';
+import { CHOICES, DECISION_TIME, SEEN } from './pilot.js';
 import { Policy } from './policy.js';
+import { DEFAULTS } from './settings.js';
 
-export const SETTINGS = {
-  /** Rides going on at once, over all threads. */
-  rides: 32,
-  /** Decisions taken in each ride between two rounds of learning. */
-  span: 256,
-  /** Times each round's decisions are gone through, and how many are looked at before each change to the weights. */
-  epochs: 4, batch: 2048,
-  /** How much the points of the next moments count: 0.99 looks about 10 seconds ahead. */
-  discount: 0.99, trace: 0.95,
-  /** How far one round may move the odds. */
-  clip: 0.2,
-  rate: 3e-4,
-  /** A small prize for keeping several options open, so that it goes on trying things. */
-  curiosity: 0.006,
+/** What the learning needs, from the settings that people choose. */
+export const learningFrom = (settings) => ({
+  ...settings,
+  game: settings,
+  /** How much the points of the next decision count: 0.99 looks 10 seconds ahead. */
+  discount: 1 - DECISION_TIME / settings.ahead,
   valueWeight: 0.5, maxGradient: 0.5,
   /** Stops a round early when the agent has changed this much. */
-  maxShift: 0.02,
+  maxShift: 0.03,
   /** Brings the points to a size that suits the nets. It changes nothing about what is good or bad. */
-  pointScale: 0.01,
-};
+  pointScale: 0.01 / (Math.max(settings.above, settings.below, settings.trick / 100, settings.bail / 100) || 1),
+});
+export const SETTINGS = learningFrom(DEFAULTS);
 
 /** Lands with a number below this are only used for tests: the agent never trains on them. */
 export const TEST_LANDS = 1000;
@@ -45,11 +39,11 @@ export class Learner {
     this.goals = new Float32Array(n);
     this.order = Uint32Array.from({ length: n }, (_, i) => i);
     this.raw = { sum: new Float64Array(SEEN), squares: new Float64Array(SEEN) };
-    this.envs = Array.from({ length: rides }, () => new GlideEnv());
+    this.envs = Array.from({ length: rides }, () => new GlideEnv({ settings: settings.game }));
     for (const env of this.envs) {
       this._begin(env);
       // Not all in step with each other, so that every round holds beginnings, middles and ends.
-      env.count = Math.floor(this.random.next() * RIDE);
+      env.count = Math.floor(this.random.next() * env.ride);
       env.skipped = env.count;
     }
   }

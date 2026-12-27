@@ -27,11 +27,24 @@
       <button id="play" type="button">Pause</button>
       <button id="again" type="button" class="quiet">From the start</button>
       <button id="camera" type="button" class="quiet">First person</button>
-      <label>Speed <select id="tempo"><option value="0.5">Half</option><option value="1" selected>Normal</option><option value="2">Double</option></select></label>
+      <label>Speed <select id="tempo"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option></select></label>
       <span id="action"></span>
+      <button id="open" type="button" class="quiet" aria-expanded="false" aria-controls="tune">Settings</button>
     </div>
     <canvas id="chart" role="slider" tabindex="0" aria-label="Moment of the ride" aria-valuemin="0"></canvas>
   </div>
+
+  <aside id="tune" aria-label="Settings" hidden>
+    <div id="tuneHead"><h2>Settings</h2><button id="reset" type="button" class="quiet">Back to defaults</button></div>
+    <div id="parts"></div>
+    <section id="launch">
+      <h3>Train with these settings</h3>
+      <label>Name <input id="name" type="text" value="mine" autocomplete="off" spellcheck="false"></label>
+      <code id="command"></code>
+      <button id="copy" type="button">Copy</button>
+      <p class="hint">Run it in the project folder, on any computer. Every training keeps the settings it started with.</p>
+    </section>
+  </aside>
   <script type="module" src="watch.js"></script>
 </body>
 </html>

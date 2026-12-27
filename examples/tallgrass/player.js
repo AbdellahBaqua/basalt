@@ -14,6 +14,7 @@ export class Hero extends CharacterController {
   mass = 80;
   speed = 5.6;
   jumpHeight = 1.15;
+  jumpCooldown = 2;
 
   /** What the player wants, set by PlayerInput or by a script. `stick` is sideways and forward, -1 to 1. */
   stick = { x: 0, y: 0 };

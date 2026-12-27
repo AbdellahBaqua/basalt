@@ -27,7 +27,7 @@ Play Tallgrass in a normal browser window. Previews built into other programs of
 
 | Key | Does |
 | --- | --- |
-| W A S D, Space | Walk, jump |
+| W A S D, Space | Walk, jump. There are 2 seconds between jumps |
 | Shift (hold) | Glide. The land always runs downhill, so it never has to end. Looking to the side steers, S brakes |
 | E while gliding | Kickflip. With A: heelflip. With D: 360 shove-it. With S: 360 flip |
 | Turn all the way around in the air | 360 spin |
@@ -41,7 +41,7 @@ Play Tallgrass in a normal browser window. Previews built into other programs of
 | M, N | Choose music, next song |
 | Esc | Pause |
 
-**Tricks.** Each one you land adds speed. Different tricks in one jump are worth more together, and a repeated one counts half. Come down in the middle of a flip and you lose about half your speed.
+**Tricks.** Each one you land adds speed. Different tricks in one jump are worth more together, and a repeated one counts half. Come down in the middle of a flip and you lose about half your speed. A flip from the ground is a jump too, so it has the same 2 seconds of wait; in the air you can do as many as you have time for.
 
 **Parry.** Raise the sword just as a strawman jabs, within 0.3 seconds before the fork lands. The blow does no harm, and the strawman reels for a moment in which every hit does double damage. Raised too early, the sword only halves the blow. It has to come from in front.
 
@@ -70,31 +70,35 @@ There is nothing to install and no graphics card involved: it trains on the proc
 | Option | Does |
 | --- | --- |
 | `--name first` | Names the folder in `training/runs` for the results |
+| `--set par=80` | Changes a setting, such as the reward. Can be used several times. `--help` lists them all |
 | `--steps 5000000` | How many decisions to train for. The agent takes 10 per second of riding |
 | `--minutes 60` | Stops after this long, whatever `--steps` says |
 | `--workers 4` | How many threads to use |
 | `--resume` | Goes on with the run of that name |
 | `--seed 2` | Starts from other random numbers |
 
-**Watch it.** Run `npm start` and open http://localhost:5173/training/, also while it is still training. It plays recordings from the training environment in the real game: before any training, at several points along the way, and the best so far. "Live, on a new land" lets the trained agent ride a mountain that nobody has seen before. To watch on another computer, copy the run's folder into `training/runs` there, or commit it: a run is about 1 MB.
+**Watch it.** Run `npm start` and open http://localhost:5173/training/, also while it is still training. It plays recordings from the training environment in the real game: before any training, at several points along the way, and the best so far. "Live, on a new land" lets the trained agent ride a mountain that nobody has seen before. Playback goes up to 16 times the normal speed. The repository comes with a small sample, trained for only 4 minutes: it has learned to find the way down, but no tricks. To watch on another computer, copy the run's folder into `training/runs` there, or commit it: a run is about 1 MB.
 
-**Reward.** Points per second are the speed in km/h minus 50. At 80 km/h it earns 30 points a second, and standing still costs 50.
+**Settings.** The Settings button on that page opens a panel for the reward, the rules and the learning. Changes to the reward show right away in the points and the graph of the ride on screen, so you can see what a reward would pay for before training with it. At the bottom is the command that trains with these settings, for any computer that has the project. A run keeps the settings it started with, also with `--resume`.
+
+**Reward.** Points per second are the speed in km/h minus 50. At 80 km/h it earns 30 points a second, and standing still costs 50. In the settings you can move the 50, change what faster and slower are worth, and add points for tricks and crashes.
 
 **Actions.** Ten times a second the agent chooses how fast to turn (7 ways), whether to push, coast or brake, and whether to jump or do one of the four flips. It always glides.
 
-**What it sees.** Its speed, whether it is in the air, the trick and spin in progress, the height of the ground at 48 points around it, and the 4 nearest things to run into. All of it is measured from the way it is moving. It isn't told the compass direction, its place on the map or which way the mountain runs, and every ride has a new mountain, so it has to read the ground instead of learning one direction by heart.
+**What it sees.** Its speed, whether it is in the air, the trick and spin in progress, how long until it can jump again, the height of the ground at 48 points around it, and the 4 nearest things to run into. All of it is measured from the way it is moving. It isn't told the compass direction, its place on the map or which way the mountain runs, and every ride has a new mountain, so it has to read the ground instead of learning one direction by heart.
 
-**How it relates to the game.** Training runs the game's own land, physics and tricks, and leaves out everything that is only there to be seen or heard. A recording holds the land's seed and every decision. The replay page feeds those to the full game, and a test checks that the ride comes out the same.
+**How it relates to the game.** Training runs the game's own land, physics and tricks, and leaves out everything that is only there to be seen or heard. A recording holds the land's seed, the settings and every decision. The replay page feeds those to the full game, and a test checks that the ride comes out the same.
 
-**Is it any good?** Lands 0 to 23 are kept for testing and never trained on; `log.csv` has the results over time. Riding straight down with only Shift held earns about 26 points per second, so anything above that is skill.
+**Is it any good?** Lands 0 to 23 are kept for testing and never trained on; `log.csv` has the results over time. With the usual reward, riding straight down with only Shift held earns about 23 points per second there, and a simple hand-written rider that does one 360 flip in every jump earns about 117.
 
 | File in `training` | Holds |
 | --- | --- |
-| `pilot.js` | Actions, what it sees, and the reward (`pointsAt`) |
+| `settings.js` | Every setting with its default and limits, and the reward |
+| `pilot.js` | Actions, and what it sees |
 | `env.js` | The training environment and recordings |
-| `policy.js`, `ppo.js` | The neural networks, and the learning (PPO) with its settings |
+| `policy.js`, `ppo.js` | The neural networks, and the learning (PPO) |
 | `train.mjs`, `worker.mjs` | The training program and its threads |
-| `index.html`, `watch.js`, `replay.js`, `rider.js` | The replay page |
+| `index.html`, `watch.js`, `panel.js`, `replay.js`, `rider.js` | The replay page and its settings panel |
 
 Changing the actions or what the agent sees makes earlier agents unusable. Changing the land or the physics makes earlier recordings wrong.
 

@@ -5,7 +5,7 @@ import { Learner } from './ppo.js';
 import { Policy } from './policy.js';
 
 const { shared, gradients, rides, seed, settings } = workerData;
-const policy = new Policy(shared), env = new GlideEnv();
+const policy = new Policy(shared), env = new GlideEnv({ settings: settings.game });
 let learner = null;
 
 const jobs = {

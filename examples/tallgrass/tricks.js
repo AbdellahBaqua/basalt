@@ -61,7 +61,10 @@ export class Tricks extends Component {
   do(key) {
     const { hero } = this;
     if (!hero.gliding || hero.fallen || this._lost > 0) return false;
-    if (hero.grounded) hero.jump();
+    if (hero.grounded) {
+      if (hero.jumpWait > hero.jumpBuffer) return false;
+      hero.jump();
+    }
     this._queued = { key, t: 0 };
     return true;
   }

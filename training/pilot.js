@@ -8,10 +8,6 @@ export const STEPS = 6;
 export const STEP_TIME = 1 / 60;
 export const DECISION_TIME = STEPS * STEP_TIME;
 
-/** The speed that is worth nothing, in km/h. Faster earns points, slower costs them. */
-export const PAR = 50;
-/** Points per second at a speed in m/s: one for every km/h above PAR, minus one for every km/h below. */
-export const pointsAt = (speed) => speed * 3.6 - PAR;
 
 // ---- Actions: one choice from each list ----
 
@@ -21,6 +17,12 @@ export const TURNS = [-6, -2, -0.6, 0, 0.6, 2, 6];
 export const LEANS = [-1, 0, 1];
 export const MOVES = ['none', 'jump', ...Object.keys(TRICKS)];
 export const CHOICES = [TURNS.length, LEANS.length, MOVES.length];
+/**
+ * How an untrained agent leans toward each choice, as logarithms of the odds: mostly straight on, with a move now and then.
+ * One that presses everything at random starts a second flip before the first has landed, crashes every time, and
+ * concludes that tricks are bad.
+ */
+export const HABITS = [[0, 0, 0, 1.5, 0, 0, 0], [0, 0, 0], [3, 0, 0, 0, 0, 0]];
 
 /** Steers the player the way a person would, with Shift always held. `choose(n)` returns the n-th decision. */
 export class Pilot extends Component {
@@ -72,7 +74,7 @@ const FEELERS = [
 const OBSTACLES = 4;
 const TRICK_KEYS = Object.keys(TRICKS), TRICK_LIST = Object.values(TRICKS);
 
-export const SEEN = 26 + FEELERS.length + OBSTACLES * 4;
+export const SEEN = 27 + FEELERS.length + OBSTACLES * 4;
 
 /** Writes what the agent sees into `out`, `SEEN` numbers of about -2 to 2. */
 export function observe({ hero, tricks, scene, landmarks, kiosks }, pilot, out) {
@@ -106,6 +108,7 @@ export function observe({ hero, tricks, scene, landmarks, kiosks }, pilot, out) 
   put(tricks._lost);
   put(tricks._boost / 5);
   put(hero.carve / 20);
+  put(Math.min(hero.jumpWait, 6) / 2);
 
   for (const [ahead, side, distance] of FEELERS) {
     put((terrain.heightAt(p.x + fx * ahead + sx * side, p.z + fz * ahead + sz * side) - feet) / (distance * 0.5 + 1));

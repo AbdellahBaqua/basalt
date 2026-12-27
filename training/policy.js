@@ -1,6 +1,6 @@
 // The agent's brain: two small neural networks, one that picks actions and one that judges how well things are going.
 // Plain arrays and loops, so it runs the same in Node and in the browser.
-import { CHOICES, SEEN } from './pilot.js';
+import { CHOICES, HABITS, SEEN } from './pilot.js';
 
 const HIDDEN = [64, 64];
 const OUTPUTS = CHOICES.reduce((a, b) => a + b);
@@ -100,8 +100,9 @@ export class Policy {
 
   init(random) {
     const normal = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
-    // Almost even odds at first, so that it tries everything.
+    // At first what it sees hardly matters, so that it tries everything everywhere.
     this.actor.init(this.weights, normal, 0.01);
+    this.weights.set(HABITS.flat(), this.actor.count - OUTPUTS);
     this.critic.init(this.weights, normal, 1);
     this.mean.fill(0);
     this.spread.fill(1);

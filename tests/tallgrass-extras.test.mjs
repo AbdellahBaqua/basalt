@@ -96,7 +96,9 @@ test('jumping off again the moment the board touches down does not dodge the lan
     assert.ok(!g.hero.grounded, 'it did jump off again');
     return speed;
   };
+  // Only possible for whoever doesn't have to wait between jumps, such as after a ramp.
   const done = glider();
+  done.hero.jumpCooldown = 0;
   done.tricks.do('kickflip');
   done.run(0.5);
   const before = hop(done);
@@ -105,6 +107,7 @@ test('jumping off again the moment the board touches down does not dodge the lan
   assert.ok(done.hero.speedOverGround > before + 1.5, 'the speed arrives in the air');
 
   const late = lateJump();
+  late.hero.jumpCooldown = 0;
   late.tricks.do('treflip');
   const fast = hop(late);
   assert.deepEqual(late.log, ['bail']);
@@ -119,6 +122,31 @@ test('turning all the way around in the air counts as a spin, and half a turn do
     g.run(1.5);
     assert.deepEqual(g.log[0]?.names ?? null, names);
   }
+});
+
+test('there are 2 seconds between jumps, on foot and on the board, but none between tricks in the air', () => {
+  for (const glide of [false, true]) {
+    const g = glider();
+    g.hero.glide = glide;
+    g.run(1);
+    const times = [], take = g.hero.tryJump.bind(g.hero);
+    let step = 0;
+    g.hero.tryJump = (...args) => { step++; const jumped = take(...args); if (jumped) times.push(step * DT); return jumped; };
+    g.run(9, () => g.hero.jump());
+    assert.ok(times.length >= 3, `${times}`);
+    for (let i = 1; i < times.length; i++) assert.ok(times[i] - times[i - 1] > 1.99, `${times}`);
+  }
+
+  const g = glider();
+  assert.ok(g.tricks.do('kickflip'));
+  while (!g.log.length) g.run(DT);
+  while (!g.hero.grounded) g.run(DT);
+  assert.ok(g.hero.jumpWait > 0.2, 'landed before the wait was over');
+  assert.equal(g.tricks.do('kickflip'), false, 'no pop from the ground yet');
+  g.run(2);
+  assert.equal(g.tricks.do('kickflip'), true);
+  g.run(0.5);
+  assert.equal(g.tricks.do('heelflip'), true, 'the air is free');
 });
 
 test('tricks need a glide', () => {

@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import { Random } from '../src/index.js';
 import { buildGame } from '../examples/tallgrass/game.js';
 import { GlideEnv, KEPT, playRide } from '../training/env.js';
-import { CHOICES, DECISION_TIME, PAR, SEEN, STEPS, observe, pointsAt } from '../training/pilot.js';
+import { CHOICES, DECISION_TIME, SEEN, STEPS, observe } from '../training/pilot.js';
 import { Policy, decode, encode } from '../training/policy.js';
-import { Adam, Learner, SETTINGS, Scales, TEST_LANDS } from '../training/ppo.js';
+import { Adam, Learner, SETTINGS, Scales, TEST_LANDS, learningFrom } from '../training/ppo.js';
 import { Replay } from '../training/replay.js';
+import { DEFAULTS, ITEMS, changed, complete, pointsAt, pointsFor, problemWith } from '../training/settings.js';
 
 const SEED = Number(process.env.SEED ?? 1);
 const near = (a, b, by, what) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a} instead of ${b}`);
@@ -42,7 +43,59 @@ test('points are the km/h above 50, and slower than that costs points', () => {
   while (!env.over) sum += env.step([3, 1, 0]);
   const { points, kmh, seconds } = env.summary();
   near(points, sum, 1e-9, 'the sum of all steps');
-  near(points, (kmh - PAR) * seconds, 1e-6, 'average speed above par, times the time');
+  near(points, (kmh - 50) * seconds, 1e-6, 'average speed above 50, times the time');
+});
+
+test('the reward follows the settings, tricks and crashes included', () => {
+  const settings = { ...DEFAULTS, par: 80, above: 2, below: 0.5, trick: 30, bail: 12 };
+  near(pointsAt(100 / 3.6, settings), 40, 1e-9, '20 km/h above');
+  near(pointsAt(60 / 3.6, settings), -10, 1e-9, '20 km/h below');
+  near(pointsFor(3, 1, settings), 78, 1e-9, 'three tricks and a crash');
+
+  // The same ride, by both rewards. Speed alone has to explain what the tricks don't.
+  const ride = (s) => { const env = new GlideEnv({ settings: s, ride: 250 }); return playRide(env, SEED, restless(new Random(5)), { record: true, yaw: 1 }); };
+  const usual = ride(DEFAULTS), other = ride(settings), speedOnly = ride({ ...settings, trick: 0, bail: 0 });
+  assert.deepEqual(other.recording.states, usual.recording.states, 'the reward does not change the ride');
+  assert.ok(other.tricks > 0 && other.bails > 0);
+  near(other.points - speedOnly.points, other.tricks * 30 - other.bails * 12, 1e-6, 'what tricks and crashes are worth');
+  const { events } = other.recording;
+  assert.equal(events.reduce((a, e) => a + e[1], 0), other.tricks);
+  assert.equal(events.reduce((a, e) => a + e[2], 0), other.bails);
+});
+
+test('settings that make no sense are turned down, and rides follow the ones that do', () => {
+  for (const item of ITEMS) assert.equal(problemWith(item.key, item.value), null, `the default of ${item.key}`);
+  assert.match(problemWith('par', 500), /between 0 and 200/);
+  assert.match(problemWith('epochs', 2.5), /whole/);
+  assert.match(problemWith('par', NaN), /number/);
+  assert.match(problemWith('speed', 1), /no setting/);
+  assert.deepEqual(complete({ par: 80, epochs: 'many', speed: 3 }), { ...DEFAULTS, par: 80 });
+  assert.deepEqual(changed({ ...DEFAULTS, par: 80 }), { par: 80 });
+  assert.deepEqual(complete(null), { ...DEFAULTS });
+
+  assert.equal(new GlideEnv({ settings: { ...DEFAULTS, ride: 20 } }).ride, 200);
+  near(learningFrom(DEFAULTS).discount, 0.99, 1e-12, 'looking 10 seconds ahead');
+  near(learningFrom({ ...DEFAULTS, trick: 500 }).pointScale, 0.002, 1e-12, 'big prizes are brought down to size');
+  assert.ok(learningFrom({ ...DEFAULTS, above: 0, below: 0 }).pointScale > 0);
+});
+
+test('the agent has to wait between jumps, for as long as the settings say, and sees how long', () => {
+  /** Seconds between jumps, with the jump key held all the time. */
+  const gaps = (cooldown) => {
+    const env = new GlideEnv({ settings: { ...DEFAULTS, cooldown }, ride: 150 }), times = [];
+    env.reset(SEED);
+    const { hero } = env.game, take = hero.tryJump.bind(hero);
+    let step = 0;
+    hero.tryJump = (...args) => { step++; const jumped = take(...args); if (jumped) times.push(step / 60); return jumped; };
+    let most = 0;
+    while (!env.over) { env.step([3, 1, 1]); most = Math.max(most, env.seen[26]); }
+    return { gaps: times.slice(1).map((t, i) => t - times[i]), most };
+  };
+  const usual = gaps(2), long = gaps(4), none = gaps(0);
+  assert.ok(usual.gaps.length >= 3 && usual.gaps.every((g) => g > 1.99), `${usual.gaps}`);
+  assert.ok(long.gaps.length >= 1 && long.gaps.every((g) => g > 3.99), `${long.gaps}`);
+  assert.ok(none.gaps.some((g) => g < 1.9), `${none.gaps}`);
+  assert.ok(usual.most > 0.9 && none.most === 0);
 });
 
 test('a ride from training comes out the same in the full game', () => {
@@ -59,6 +112,20 @@ test('a ride from training comes out the same in the full game', () => {
   assert.ok(replay.over);
   assert.ok(replay.drift < 0.002, `never more than a rounding error apart, but was ${replay.drift} m`);
   assert.deepEqual({ landed, bails }, { landed: ride.landed, bails: ride.bails });
+});
+
+test('a replay at 16 times the speed, and with other settings, is still the same ride', () => {
+  const env = new GlideEnv({ settings: { ...DEFAULTS, cooldown: 0.5 }, ride: 250 });
+  const { recording, ...ride } = playRide(env, SEED, restless(new Random(5)), { record: true, yaw: 1 });
+  const { replay, game } = watch(JSON.parse(JSON.stringify(recording)));
+  let bails = 0, frames = 0;
+  game.tricks.onBail = () => { bails++; };
+  game.scene.timeScale = 16;
+  game.scene.maxSubSteps = 96;
+  for (; !replay.over && frames < 300; frames++) game.scene.advance(frames % 5 ? 1 / 60 : 1 / 20);
+  assert.ok(replay.over && frames < 100, `${frames} frames`);
+  assert.ok(replay.drift < 0.002, `${replay.drift} m apart`);
+  assert.equal(bails, ride.bails);
 });
 
 test('a replay can jump to any moment and finds its way back to the recording', () => {
@@ -200,6 +267,8 @@ test('it learns: decisions that paid off become likelier', () => {
   // A tiny lesson with a known answer: whatever it sees, lean forward and leave the tricks.
   const learner = smallLearner({ span: 256, curiosity: 0 }), { policy } = learner, adam = new Adam(policy.size), n = CHOICES.length;
   const right = () => { let sum = 0; for (let i = 0; i < 40; i++) { const odds = policy.odds(learner.seen, i * SEEN); sum += odds[CHOICES[0] + 2] * odds[CHOICES[0] + CHOICES[1]]; } return sum / 40; };
+  // From even odds, so that there is something to learn.
+  policy.weights.fill(0, policy.actor.count - CHOICES.reduce((a, b) => a + b), policy.actor.count);
   const before = right();
   const random = new Random(12), action = [0, 0, 0];
   for (let round = 0; round < 25; round++) {

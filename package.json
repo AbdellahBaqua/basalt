@@ -9,6 +9,6 @@
   "scripts": {
     "start": "node tools/serve.mjs",
     "train": "node training/train.mjs",
-    "test": "node --test"
+    "test": "node tools/test.mjs"
   }
 }

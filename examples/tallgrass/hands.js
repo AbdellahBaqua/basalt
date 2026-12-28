@@ -17,6 +17,8 @@ const HEAD_BONUS = 3;
 const SWING_TIME = 0.42;
 const SWORD_DAMAGE = 52;
 const REACH = [0.9, 1.55, 2.2];
+/** Half as wide as the way the blade clears, in meters. */
+const SWEEP = 0.5;
 
 /** A blow that lands this soon after the sword goes up is parried; later, the sword only takes the edge off. */
 const PARRY_TIME = 0.3;
@@ -97,6 +99,19 @@ export class Hands extends Component {
 
   get audio() { return this.engine?.audio; }
   get busy() { return this.hero.fallen || this._next !== null || this._raise < 0.7; }
+
+  // What a race does differently: see race/weapons.js.
+  /** The weapons at hand, in the order of their number keys. */
+  get slots() { return ['pistol', 'sword']; }
+  /** Shots left in the weapon, and how many it holds. */
+  get shots() { return this.rounds; }
+  get most() { return MAGAZINE; }
+  /** Whether the weapon has something to look through, and the field of view when doing so. */
+  get sighted() { return this.holding === 'pistol'; }
+  get zoom() { return 40; }
+  get scoped() { return false; }
+  /** Whether the player looks around without steering a glide. */
+  get free() { return false; }
 
   take(weapon) {
     if (weapon === (this._next ?? this.holding) || this._swing || this.hero.fallen) return;
@@ -230,22 +245,28 @@ export class Hands extends Component {
     toward.y = 0;
     toward.normalize();
     if (!guard || toward.x * -Math.sin(eyes.yaw) + toward.z * -Math.cos(eyes.yaw) < 0.4) return 1;
-    const at = this._point(this.sword, [0, 0.5, 0]);
-    this._clash = 1;
     if (!guard.sharp || guard.t > PARRY_TIME) {
-      effects.glints(at, toward, 12);
+      this._clash = 1;
+      effects.glints(this._point(this.sword, [0, 0.5, 0]), toward, 12);
       sounds.block(this.audio);
       return BLOCKED;
     }
-    effects.glints(at, toward, 45);
-    effects.light(at, 7, 13);
-    sounds.parry(this.audio);
-    // Good for another one right away: strawmen often come in twos.
-    guard.t = 0;
-    this._sinceRaise = PARRY_REST + 1;
+    this._turnAside(toward);
     attacker.reel(toward);
     this.onParry?.(attacker);
     return 0;
+  }
+
+  /** The sword parries a blow from a direction. */
+  _turnAside(toward) {
+    const at = this._point(this.sword, [0, 0.5, 0]);
+    this._clash = 1;
+    this.effects.glints(at, toward, 45);
+    this.effects.light(at, 7, 13);
+    sounds.parry(this.audio);
+    // Good for another one right away: attacks often come in twos.
+    this.guard.t = 0;
+    this._sinceRaise = PARRY_REST + 1;
   }
 
   /** Checks the space the blade passed through since the last frame, so a fast swing can't skip anyone. */
@@ -259,7 +280,7 @@ export class Hands extends Component {
       this._bladeAt(at + 0.05, swing.side, across).applyQuat(turn).sub(dir).normalize();
       for (const reach of REACH) {
         const p = from.clone().addScaled(dir, reach);
-        for (const body of scene.physics.overlapSphere(p, 0.42, { mask: LAYER.ENEMY | LAYER.REMAINS })) {
+        for (const body of scene.physics.overlapSphere(p, SWEEP, { mask: LAYER.ENEMY | LAYER.REMAINS })) {
           if (swing.struck.has(body)) continue;
           swing.struck.add(body);
           const enemy = body.userData?.entity?.get(Strawman), aim = eyes.entity.forward();
@@ -396,7 +417,7 @@ export class Hands extends Component {
     const { eyes, hero } = this, pistol = this.holding === 'pistol';
     this._sinceShot += dt;
     this._recoil = damp(this._recoil, 0, 11, dt);
-    this.aim = damp(this.aim, this.aiming && pistol && !this._reload && !this.busy ? 1 : 0, 13, dt);
+    this.aim = damp(this.aim, this.aiming && this.sighted && !this._reload && !this.busy ? 1 : 0, 13, dt);
 
     // Swap weapons once the current one is out of sight.
     const lowered = this._next !== null || hero.fallen;
@@ -530,7 +551,7 @@ const slashShape = (() => {
   for (let i = 0; i <= n; i++) {
     const u = i / n;
     Hands.prototype._bladeAt(u, 1, blade);
-    for (const [r, v] of [[0.72, 0], [1.32, 1]]) {
+    for (const [r, v] of [[0.66, 0], [1.42, 1]]) {
       positions.push(blade.x * r + 0.05, blade.y * r - 0.13, blade.z * r - 0.06);
       normals.push(0, 1, 0);
       uvs.push(u, v);

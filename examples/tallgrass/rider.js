@@ -1,5 +1,7 @@
 // The player as seen from outside, for watching an agent or racing a friend: a rider on the board, and a camera that follows.
-import { Component, Geometry, Material, MeshRenderer, Vec3, clamp, damp } from '../../src/index.js';
+import { Component, Geometry, Material, MeshRenderer, Vec3, clamp, damp, lerp, smoothstep } from '../../src/index.js';
+import * as looks from './looks.js';
+import { dress } from './effects.js';
 
 const cloth = (color) => new Material({ color, matte: true });
 const trousers = cloth('#2c3340'), skin = cloth('#96613f'), wool = cloth('#e7c375'), shoe = cloth('#efe9dc');
@@ -7,7 +9,10 @@ const trousers = cloth('#2c3340'), skin = cloth('#96613f'), wool = cloth('#e7c37
 const UP = new Vec3(0, 1, 0);
 const LEG = 0.44, ARM = 0.29;
 
-/** Stands sideways on the board, bends its knees, leans into turns and pulls its feet up over a flip. */
+/**
+ * Stands sideways on the board, bends its knees, leans into turns and pulls its feet up over a flip. In a race it holds
+ * the weapon that `hero.weapon` names: 'sword', 'sniper' or 'bazooka'.
+ */
 export class Rider extends Component {
   hero = null;
   eyes = null;
@@ -27,7 +32,41 @@ export class Rider extends Component {
       k, thigh: limb(0.075, LEG, trousers), shin: limb(0.058, LEG, trousers), shoe: part(Geometry.roundedBox([0.27, 0.085, 0.11], 0.035, 3), shoe),
       upper: limb(0.056, ARM, jacket), lower: limb(0.047, ARM, jacket), hand: part(Geometry.sphere(0.055, 12), skin),
     }));
-    this._crouch = this._tuck = this._lean = this._reach = 0;
+    this._crouch = this._tuck = this._lean = this._reach = this._down = this._guard = this._swing = 0;
+    this._weapon = this._held = null;
+  }
+
+  /** Puts the weapon in its place and says where the hands go, the front one first. `tip` and `hip` are those of the body. */
+  _hold(tip, hip, dt) {
+    const { hero } = this, { weapon = null } = hero;
+    if (weapon !== this._weapon) {
+      this._held?.destroy();
+      this._held = weapon && dress(this.scene.create({ parent: this.entity }), looks[weapon].body);
+      this._weapon = weapon;
+    }
+    if (!weapon) return EMPTY;
+    const held = this._held;
+    if (weapon !== 'sword') {
+      held.position.set(tip + (weapon === 'sniper' ? 0.2 : 0.16), hip + (weapon === 'sniper' ? 0.42 : 0.5), -0.06);
+      held.rotation.setEuler(0, 0, 0);
+      front.copy(held.position).add({ x: 0, y: -0.01, z: -0.32 });
+      rear.copy(held.position);
+      return BOTH;
+    }
+    this._guard = damp(this._guard, hero.guarding ? 1 : 0, 18, dt);
+    this._swing = hero.swinging ? Math.min(1, this._swing + dt / 0.4) : 0;
+    if (this._swing > 0) {
+      // All the way around, from behind one side to behind the other.
+      const a = lerp(-2, 2, smoothstep(0.05, 0.85, this._swing));
+      blade.set(Math.sin(a), 0.12, -Math.cos(a));
+      front.set(tip * 0.6, hip + 0.42, -0.06).addScaled(blade, 0.4);
+    } else {
+      blade.set(0.25, 1, lerp(-0.75, 0.55, this._guard));
+      front.set(tip + 0.2, hip + lerp(0.22, 0.5, this._guard), lerp(-0.36, -0.22, this._guard));
+    }
+    span(held, front, rear.copy(front).add(blade));
+    held.position.copy(front);
+    return ONE;
   }
 
   onLateUpdate(dt) {
@@ -49,7 +88,8 @@ export class Rider extends Component {
     this._reach = damp(this._reach, flying ? 1 : 0.25 + Math.abs(this._lean), 7, dt);
 
     // Everything below is measured from the deck: forward is -Z, and the rider faces +X.
-    const lift = this._tuck * 0.3, hip = 0.8 - this._crouch + lift * 0.35, tip = 0.1 + this._crouch * 0.6;
+    this._down = damp(this._down, tricks._lost > 0 ? 1 : 0, tricks._lost > 0 ? 16 : 5, dt);
+    const lift = this._tuck * 0.3, hip = 0.8 - this._crouch - this._down * 0.3 + lift * 0.35, tip = 0.1 + this._crouch * 0.6 + this._down * 0.34;
     this.hips.position.set(-0.02, hip, 0);
     this.torso.position.set(tip * 0.45, hip + 0.35, -0.03);
     this.torso.rotation.setEuler(0, 0.5, -tip);
@@ -58,6 +98,7 @@ export class Rider extends Component {
     this.head.position.set(...neck);
     this.hat.position.set(neck[0], neck[1] + 0.07, neck[2]);
 
+    const grips = this._hold(tip, hip, dt);
     for (const s of this.sides) {
       const { k } = s;
       foot.set(0.02, 0.09 + lift, 0.25 * k);
@@ -69,6 +110,7 @@ export class Rider extends Component {
 
       joint.set(tip * 0.75, hip + 0.55, 0.2 * k - 0.03);
       hand.set(tip + 0.12, hip + 0.2 + this._reach * 0.42, (0.36 + this._reach * 0.26) * k - 0.03);
+      if (grips[k < 0 ? 0 : 1]) hand.copy(grips[k < 0 ? 0 : 1]);
       bend(joint, hand, ARM, knee, outward.set(-0.3, -1, 0));
       span(s.upper, joint, knee);
       span(s.lower, knee, hand);
@@ -99,7 +141,8 @@ function span(entity, from, to) {
   entity.rotation.setFromBasis(across, axis, rest.crossVectors(across, axis));
 }
 
-const [forward, up, side, back, foot, joint, knee, hand, outward, axis, across, rest] = Array.from({ length: 12 }, () => new Vec3());
+const [forward, up, side, back, foot, joint, knee, hand, outward, axis, across, rest, front, rear, blade] = Array.from({ length: 15 }, () => new Vec3());
+const EMPTY = [null, null], ONE = [front, null], BOTH = [front, rear];
 
 /** Follows from behind, along the way the ride goes rather than the way the rider looks, so that spins stay watchable. */
 export class Chase extends Component {

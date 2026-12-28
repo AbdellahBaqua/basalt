@@ -1,8 +1,10 @@
 // The online race as the player sees it: joining, the lobby, the race itself and the results.
 import { $, el, updater } from '../page.js';
 import { sounds } from '../effects.js';
+import { Battle } from './battle.js';
 import { Link } from './link.js';
 import { Finish, Rival, reportOf } from './rivals.js';
+import { Pickups, Volley } from './weapons.js';
 import { LENGTHS, REPORTS, STARTING, byPlace, clockText, ordinal, progressAt } from './rules.js';
 
 const HOSTING = {
@@ -13,6 +15,7 @@ const HOSTING = {
 };
 /** `Ana, Ben and Cleo` */
 const listed = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+const ATTACK = { sword: 'Sword', sniper: 'Sniper', bazooka: 'Rocket' };
 /** Seconds between the end of the race and the results. */
 const APPLAUSE = 2.5;
 
@@ -26,10 +29,10 @@ export class Online {
 
   /**
    * `begin(race, entry)` builds the land and returns the game, `ended()` goes back to the lobby, `announce(text, detail)`
-   * shows big letters.
+   * shows big letters, `hint(key, text, seconds)` something worth knowing once, and `mark()` that an attack was a hit.
    */
-  constructor({ store, engine, begin, ended, announce }) {
-    Object.assign(this, { store, engine, begin, ended, announce });
+  constructor({ store, engine, begin, ended, announce, hint, mark }) {
+    Object.assign(this, { store, engine, begin, ended, announce, hint, mark });
     this._update = updater();
     this._problem = '';
     $('riderName').value = store.get('name') ?? '';
@@ -76,7 +79,9 @@ export class Online {
     clearTimeout(this._building);
     this._over = null;
     for (const rival of this.race?.rivals.values() ?? []) rival.entity?.destroy();
+    this.race?.battle?.shots.clear();
     this.race = null;
+    this._update('threat', '', () => { $('threat').hidden = true; });
     $('tags').replaceChildren();
     $('countdown').textContent = '';
   }
@@ -101,6 +106,8 @@ export class Online {
   _hear(m) {
     if (m.t === 'at') {
       if (this.race?.number === m.race) this.race.rivals.get(m.id)?.report(m.s);
+    } else if (m.t === 'shot' || m.t === 'hit') {
+      if (this.race?.number === m.race) this.race.battle?.hear(m);
     } else if (m.t === 'welcome') {
       // Another number means that the server gave the place away in the meantime.
       if (this.race && this.id !== m.id) { this._forget(); this.ended(); }
@@ -121,7 +128,8 @@ export class Online {
     const mine = m.entries.find((e) => e.id === this.id);
     if (!mine || mine.out) return;
     if (this.race?.number === m.number) {
-      Object.assign(this.race, { at: m.at, entries: m.entries });
+      Object.assign(this.race, { at: m.at, entries: m.entries, gone: m.gone });
+      this._carry();
       return;
     }
     this._forget();
@@ -143,8 +151,74 @@ export class Online {
       scene.create({ name: 'Finish', components: [new Finish({ start, length: race.length })] });
       game.controls.held = true;
       race.game = game;
+      this._arm(race);
       this.link?.send({ t: 'loaded', race: race.number });
     }, 40);
+  }
+
+  // ---- Weapons ----
+
+  _arm(race) {
+    const { game } = race, { hands, effects, scene, player, pickups } = game;
+    const battle = (race.battle = new Battle({
+      race, id: this.id, game, rivals: race.rivals, clock: () => this.clock, send: (m) => this.link?.send({ ...m, race: race.number }),
+    }));
+    const volley = new Volley({ battle, effects });
+    battle.parries = (kind) => hands.parries(kind);
+    battle.onShot = (shot) => volley.launch(shot);
+    battle.onLanded = (shot, how) => { volley.land(shot, how); this._tellHit(shot, how); };
+    hands.onCut = (struck) => battle.cut(struck);
+    hands.onFire = (kind, from, aim) => {
+      const fired = battle.fire(kind, from, aim);
+      if (!fired && race.time === null) this.announce('Nobody to follow', '', true);
+      return fired;
+    };
+    // The one component the battle needs for its picture comes first, so that the shots are drawn where the riders are.
+    scene.create({ name: 'Weapons', components: [new Pickups({ battle, items: pickups, focus: player }), volley] });
+    this._carry();
+  }
+
+  /** Puts into the player's hands what the server says they have. */
+  _carry() {
+    const { race } = this, { battle, game } = race, item = battle?.item ?? null, before = game?.hands.item ?? null;
+    if (!battle) return;
+    game.hands.carry(item);
+    if (!item || (before?.kind === item.kind && before.shots >= item.shots)) return;
+    sounds.pickup(this.engine.audio);
+    this.announce(item.kind === 'sniper' ? 'Sniper' : 'Bazooka', item.kind === 'sniper' ? `${item.shots} shots` : '1 rocket');
+    if (item.kind === 'sniper') this.hint('sniper', 'Hold the right mouse button to aim. You keep gliding straight on while you look through the scope.', 6);
+    else this.hint('bazooka', 'Look at a rider and click. The rocket follows them by itself.', 5);
+  }
+
+  /** Says in big letters what became of an attack, if this player had a part in it. */
+  _tellHit({ by, at, kind }, how) {
+    const nameOf = (id) => this.race?.entries.find((e) => e.id === id)?.name ?? 'Someone';
+    if (how === 'missed') return;
+    if (at === this.id) {
+      if (how === 'hit') this.announce(`Hit by ${nameOf(by)}`, ATTACK[kind], true);
+      else this.announce('Parried', `${ATTACK[kind]}, ${nameOf(by)}`);
+    } else if (by === this.id) {
+      if (how === 'hit') { this.mark(); this.announce(`You hit ${nameOf(at)}`, ATTACK[kind]); }
+      else this.announce(`${nameOf(at)} parried it`, '', true);
+    }
+  }
+
+  /** The ring that closes in on the middle of the view until an attack lands, and which rider a rocket would follow. */
+  _threat({ battle, game }) {
+    const { hands, eyes } = game, coming = battle.incoming, sword = hands.holding === 'sword';
+    // A sword is there at once: a ring would only flash up.
+    const threat = coming && coming.kind !== 'sword' ? coming : null;
+    this._update('threat', threat ? `${threat.kind} ${sword}` : '', (on) => {
+      $('threat').hidden = !on;
+      if (on) $('threatText').textContent = `${ATTACK[threat.kind]}! ${sword ? 'Right mouse button when the ring is full' : 'Q for the sword'}`;
+    });
+    if (threat) {
+      $('threatRing').style.transform = `scale(${(1 + threat.left * 1.6).toFixed(3)})`;
+      this._update('ready', threat.ready, (now) => $('threat').classList.toggle('now', now));
+      this._update('alarm', threat.ready ? 0 : Math.ceil(threat.left / 0.3), (n) => sounds.alarm(this.engine.audio, n === 0));
+    } else this._update('alarm', -1, () => {});
+    const locked = hands.holding === 'bazooka' && hands.item ? battle.target(eyes.entity.forward())?.id : undefined;
+    for (const [id, { tag }] of battle.rivals) tag.classList.toggle('locked', id === locked);
   }
 
   /** Milliseconds since the start of the race. Below 0 before it. */
@@ -174,6 +248,7 @@ export class Online {
       $('countdown').classList.toggle('small', count > 3);
       if (count === 0) {
         game.controls.held = false;
+        this.hint('armed', 'Click to swing your sword at riders beside you. Blue light marks a sniper, orange light a bazooka.', 7);
         setTimeout(() => { if (this.race === race) $('countdown').textContent = ''; }, 900);
       }
       race.count = count;
@@ -189,12 +264,16 @@ export class Online {
       this.announce('Finished', clockText(race.time));
     }
     race.before = race.far;
+    race.battle.update();
 
     race.owed += dt;
     if (clock > 0 && race.owed >= 1 / REPORTS) {
       race.owed = Math.min(race.owed - 1 / REPORTS, 1 / REPORTS);
       this.link?.send({ t: 'at', race: race.number, s: reportOf(game, clock, race.far) }, { skippable: true });
     }
+    // The race may have ended with what was just heard.
+    if (this.race !== race) return;
+    this._threat(race);
     this._hud(race, clock);
   }
 

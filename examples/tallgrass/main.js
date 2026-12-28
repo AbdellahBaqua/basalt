@@ -10,6 +10,7 @@ import { hourOf } from './race/rules.js';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const kmh = (speed) => Math.round(speed * 3.6);
+const WEAPON = { pistol: 'Pistol', sword: 'Sword', sniper: 'Sniper', bazooka: 'Bazooka' };
 
 /** Browsers can block storage, in private windows for example. The game works without it. */
 const store = {
@@ -23,7 +24,7 @@ const purse = new Purse(store);
 const music = new Music({ mount: $('player'), store, onChange: showMusic });
 
 let engine, game, controls, online, state = 'loading', topSpeed = 0, toastTimer = 0, trickTimer = 0, pain = 0, atStall = false;
-/** 'solo' or 'race'. A race is a game without strawmen and weapons, and nobody can pause it. */
+/** 'solo' or 'race'. A race is a game without strawmen, with weapons of its own, and nobody can pause it. */
 let mode = 'solo';
 /** True when a screen was opened in the middle of play, so that closing it goes straight back. */
 let fromPlay = false;
@@ -59,9 +60,18 @@ function announce(text, detail = '', failed = false) {
   trickTimer = setTimeout(() => $('trick').classList.remove('on'), 1700);
 }
 
+/** Shows around the crosshair that an attack was a hit. */
+function flashMark(strong = false) {
+  const mark = $('mark');
+  mark.classList.remove('on');
+  mark.classList.toggle('killed', strong);
+  void mark.getBoundingClientRect(); // Restarts the animation.
+  mark.classList.add('on');
+}
+
 /**
  * With `next`, the time of day carries over from the game before, and so does the flashlight. `race` is for a race:
- * `{ seed, lane }`.
+ * `{ seed, lane, length }`.
  */
 function newGame({ next = false, race = null } = {}) {
   const last = next ? game : null;
@@ -70,11 +80,8 @@ function newGame({ next = false, race = null } = {}) {
   game = buildGame(race ? { ...race, weather: { hour: hourOf(race.seed), change: Infinity } } : { weather: last?.skies.memory });
   const { scene, player, hero, eyes, hands, horde, tricks, flashlight } = game;
   flashlight.on = last?.flashlight.on ?? false;
-  controls = game.controls = player.add(new PlayerInput({ hero, eyes, hands: race ? null : hands, tricks, flashlight }));
-  if (race) {
-    horde.spawning = game.skies.running = false;
-    hands.enabled = hands.right.active = hands.left.active = false;
-  }
+  controls = game.controls = player.add(new PlayerInput({ hero, eyes, hands, tricks, flashlight }));
+  if (race) horde.spawning = game.skies.running = false;
   controls.sensitivity = Number($('mouse').value);
   eyes.motion = calm ? 0.25 : 1;
   hands.brand = purse.brand;
@@ -86,13 +93,7 @@ function newGame({ next = false, race = null } = {}) {
     sounds.hurt(engine.audio);
   };
   hero.onFall = () => scene.after(1.6, fallen);
-  hands.onHit = ({ killed, head }) => {
-    const mark = $('mark');
-    mark.classList.remove('on');
-    mark.classList.toggle('killed', killed || head);
-    void mark.getBoundingClientRect(); // Restarts the animation.
-    mark.classList.add('on');
-  };
+  hands.onHit = ({ killed, head }) => flashMark(killed || head);
   hands.onParry = () => {
     announce('Parried');
     hint('riposte', 'It’s off balance. Until it recovers, every hit does double damage.', 5);
@@ -169,6 +170,7 @@ function lobby() {
   engine.paused = false;
   setState('lobby');
   game.eyes.showcase = !calm;
+  game.hands.right.active = false;
   history.replaceState(null, '', '#race');
   show('race');
   online.draw();
@@ -183,8 +185,8 @@ function leaveRace() {
 }
 
 /** Builds the land of a race, with the player at the start. */
-function beginRace({ seed }, { lane }) {
-  newGame({ race: { seed, lane } });
+function beginRace({ seed, length }, { lane }) {
+  newGame({ race: { seed, lane, length } });
   fromPlay = false;
   setState('playing');
   document.activeElement?.blur();
@@ -327,6 +329,18 @@ function onFrame(dt) {
     const fast = hero.gliding && speed > 3;
     update('gliding', fast, (on) => $('pace').classList.toggle('on', on));
     if (fast) update('pace', kmh(speed), (n) => { $('pace').textContent = `${n} km/h`; });
+    update('weapon', hands.holding, (w) => {
+      $('name').textContent = WEAPON[w];
+      $('rounds').hidden = w === 'sword';
+      $('sight').classList.toggle('sword', w === 'sword');
+    });
+    update('rounds', `${hands.shots}/${hands.most}`, () => { $('left').textContent = hands.shots; $('most').textContent = `/ ${hands.most}`; });
+    update('aiming', hands.aim > 0.5, (on) => $('sight').classList.toggle('aiming', on));
+    update('gap', Math.round(7 + hands._recoil * 14 + Math.min(speed, 14) * 0.6), (gap) => $('sight').style.setProperty('--gap', `${gap}px`));
+    update('scoped', hands.scoped, (on) => { $('scope').hidden = !on; });
+    // In a race: what else is at hand.
+    const other = mode === 'race' ? hands.slots.find((w) => w && w !== hands.holding) : null;
+    update('spare', other ?? '', (w) => { $('spare').hidden = !w; $('spareName').textContent = WEAPON[w] ?? ''; });
   }
   if (state === 'playing' && mode === 'solo') {
     topSpeed = Math.max(topSpeed, speed);
@@ -338,15 +352,7 @@ function onFrame(dt) {
       $('health').classList.toggle('low', h <= 30);
       $('health').setAttribute('aria-valuenow', h);
     });
-    update('weapon', hands.holding, (w) => {
-      $('name').textContent = w === 'pistol' ? 'Pistol' : 'Sword';
-      $('rounds').hidden = w !== 'pistol';
-      $('sight').classList.toggle('sword', w === 'sword');
-      if (w === 'sword') hint('parry', 'Press the right mouse button just as a strawman jabs, and the sword turns its fork aside.', 6);
-    });
-    update('rounds', hands.rounds, (n) => { $('left').textContent = n; });
-    update('aiming', hands.aim > 0.5, (on) => $('sight').classList.toggle('aiming', on));
-    update('gap', Math.round(7 + hands._recoil * 14 + Math.min(speed, 14) * 0.6), (gap) => $('sight').style.setProperty('--gap', `${gap}px`));
+    if (hands.holding === 'sword') hint('parry', 'Press the right mouse button just as a strawman jabs, and the sword turns its fork aside.', 6);
     if (hero.gliding && speed > 9) hint('trick', 'Press E to pop the board and flip it. Hold A, S or D for other flips, and land clean for speed.', 7);
     atStall = !hero.gliding && !hero.fallen && kiosks.nearest(hero.body.position).distance < 3.4;
     update('stall', atStall, (on) => { $('prompt').hidden = !on; });
@@ -371,7 +377,7 @@ function setupPage() {
   Object.assign(engine.input.actions, {
     glide: ['ShiftLeft', 'ShiftRight', 'Pad6'], aim: ['Mouse2', 'Pad4'], smoke: ['KeyF', 'Pad2'], trick: ['KeyE', 'Pad3'],
   });
-  online = new Online({ store, engine, begin: beginRace, ended: lobby, announce });
+  online = new Online({ store, engine, begin: beginRace, ended: lobby, announce, hint, mark: flashMark });
   $('raceMode').addEventListener('click', lobby);
   $('leaveRace').addEventListener('click', leaveRace);
   $('soloMode').addEventListener('click', play);

@@ -1,7 +1,9 @@
 // The race room: who is here, and the race from the start to the results. Every rider's own computer works out their ride;
 // the room picks the mountain, says when to go, passes on where everyone is, and keeps the times.
 import { randomBytes } from 'node:crypto';
-import { COLORS, COUNTDOWN, LENGTHS, MAX_RIDERS, REPORT_LENGTH, STARTING, byPlace, laneOf, tidyName } from '../examples/tallgrass/race/rules.js';
+import {
+  COLORS, COUNTDOWN, LENGTHS, MAX_RIDERS, PAUSE, REPORT_LENGTH, RETURN, SHOTS, STARTING, WEAPONS, byPlace, flightOf, laneOf, pickupsOf, tidyName,
+} from '../examples/tallgrass/race/rules.js';
 
 /** Milliseconds. */
 const LIMITS = {
@@ -11,7 +13,10 @@ const LIMITS = {
   away: 15_000, // For a lost connection to come back.
   rest: 60_000, // For the others, once the first one is through.
   race: 20 * 60_000,
+  answer: 3000, // For a rider to say how an attack ended, once it has landed.
 };
+/** Meters. Generous, because everyone is a little further on than their last report says. */
+const REACH = { take: 45, sword: 12 };
 /** Messages a connection may send per second, and how many it may save up. */
 const RATE = { each: 60, most: 180 };
 
@@ -37,6 +42,7 @@ export class Room {
     this._waiting = new Set();
     this._count = 0;
     this._races = 0;
+    this._shots = 0;
   }
 
   /** The riders whose connection stands. */
@@ -68,6 +74,7 @@ export class Room {
     }
     if (this.phase === 'loading' && now - race.madeAt > LIMITS.load) this._go();
     if (this.phase === 'racing') {
+      for (const [n, s] of race.shots) if (now > s.lands + LIMITS.answer) race.shots.delete(n);
       const first = Math.min(...[...race.entries.values()].map((e) => e.time ?? Infinity)) * 1000;
       if (now - race.at > Math.min(LIMITS.race, first + Math.max(LIMITS.rest, first / 2))) this._end();
     }
@@ -114,6 +121,7 @@ export class Room {
       this._goIfReady();
     } else if (m.t === 'at' && this.phase === 'racing' && isReport(m.s)) {
       if (entry.time === null) entry.far = m.s[REPORT_LENGTH - 1];
+      entry.at = m.s.slice(1, 4);
       const text = JSON.stringify({ t: 'at', id: rider.id, race: race.number, s: m.s });
       for (const id of race.entries.keys()) if (id !== rider.id) this.riders.get(id)?.link?.send(text, { skippable: true });
     } else if (m.t === 'finish' && this.phase === 'racing' && entry.time === null && Number.isFinite(m.time)) {
@@ -121,6 +129,7 @@ export class Room {
       if (passed <= 0) return;
       // The rider's computer measured it. It can't be later than now, and only as much earlier as a bad connection explains.
       entry.time = Math.min(Math.max(m.time, passed - LIMITS.away / 1000 - 1, 0.001), passed);
+      entry.item = null;
       this._tellRace();
       this._endIfDone();
     } else if (m.t === 'quit') {
@@ -128,6 +137,12 @@ export class Room {
       this._tellRace();
       this._goIfReady();
       this._endIfDone();
+    } else if (m.t === 'take' && isRiding(entry)) {
+      this._take(entry, m);
+    } else if (m.t === 'fire' && isRiding(entry)) {
+      this._fire(entry, m);
+    } else if (m.t === 'felt') {
+      this._felt(entry, m);
     }
   }
 
@@ -186,9 +201,19 @@ export class Room {
     for (const r of this.riders.values()) r.ready = false;
     this.phase = 'loading';
     this.results = null;
+    const seed = this.seed(), length = LENGTHS[this.length];
     this.race = {
-      number: ++this._races, seed: this.seed(), length: LENGTHS[this.length], madeAt: this.now(), at: null,
-      entries: new Map(here.map(({ id, name, color }, i) => [id, { id, name, color, lane: laneOf(i, here.length), loaded: false, time: null, far: 0, out: false }])),
+      number: ++this._races, seed, length, madeAt: this.now(), at: null,
+      entries: new Map(here.map(({ id, name, color }, i) => [id, {
+        id, name, color, lane: laneOf(i, here.length), loaded: false, time: null, far: 0, out: false,
+        // The weapon that was picked up, `{ kind, shots }`, the last reported place, and when the next shot may come.
+        item: null, at: null, next: 0,
+      }])),
+      pickups: pickupsOf({ seed, length }),
+      /** When a weapon that was taken lies there again, by its id. */
+      gone: new Map(),
+      /** Attacks on their way, by number: `{ by, at, kind, lands }`. */
+      shots: new Map(),
     };
     this._tellRoom();
     this._tellRace();
@@ -217,7 +242,46 @@ export class Room {
     this._tellRoom();
   }
 
-  // ---- Messages to the riders. Each says how things are, not what changed, so one that got lost does no harm. ----
+  // ---- Weapons. The attacker's computer says who was in the way, the other one's whether the sword was up in time. ----
+
+  /** Gives a weapon on the course to whoever asks first. It replaces the one they had. */
+  _take(entry, { id }) {
+    const { race } = this, now = this.now(), pickup = race.pickups[id];
+    if (!pickup || this.phase !== 'racing' || now < race.at || race.gone.get(id) > now || Math.abs(entry.far - pickup.far) > REACH.take) return;
+    race.gone.set(id, now + RETURN);
+    entry.item = { kind: pickup.kind, shots: SHOTS[pickup.kind] };
+    this._tellRace();
+  }
+
+  _fire(entry, { kind, at, to }) {
+    const { race } = this, now = this.now(), other = race.entries.get(at), target = other !== entry && isRiding(other) ? other : null;
+    if (this.phase !== 'racing' || now < race.at || !WEAPONS.includes(kind)) return;
+    // Only a sniper can miss.
+    if (!target && kind !== 'sniper') return;
+    const meters = target && entry.at && target.at ? Math.hypot(...entry.at.map((v, i) => v - target.at[i])) : 0;
+    if (kind === 'sword') {
+      if (meters > REACH.sword) return;
+    } else {
+      if (entry.item?.kind !== kind || now < entry.next) return;
+      // A little less than a rider has to wait, for messages that catch up with each other.
+      entry.next = now + PAUSE * 0.8;
+      if (--entry.item.shots === 0) entry.item = null;
+      this._tellRace();
+    }
+    const n = ++this._shots, shot = { by: entry.id, at: target?.id ?? null, kind, lands: now + flightOf(kind, meters) };
+    if (target) race.shots.set(n, shot);
+    this._tellRiders({ t: 'shot', race: race.number, n, ...shot, to: isPlace(to) ? to : null });
+  }
+
+  /** How an attack ended for the one it was meant for. */
+  _felt(entry, { n, how }) {
+    const { race } = this, shot = race.shots.get(n);
+    if (shot?.at !== entry.id) return;
+    race.shots.delete(n);
+    this._tellRiders({ t: 'hit', race: race.number, n, by: shot.by, at: shot.at, kind: shot.kind, how: how === 'hit' || how === 'parried' ? how : 'missed' });
+  }
+
+  // ---- Messages to the riders. All but `shot` and `hit` say how things are, not what changed, so one that got lost does no harm. ----
 
   _tellRoom() {
     this._weigh();
@@ -228,15 +292,21 @@ export class Room {
   }
 
   _raceText() {
-    const { number, seed, length, at, entries } = this.race;
-    return JSON.stringify({ t: 'race', number, seed, length, at, entries: [...entries.values()].map(({ id, name, color, lane, time, far, out }) => ({ id, name, color, lane, time, far, out })) });
+    const { number, seed, length, at, entries, gone } = this.race, now = this.now();
+    return JSON.stringify({
+      t: 'race', number, seed, length, at, gone: Object.fromEntries([...gone].filter(([, back]) => back > now)),
+      entries: [...entries.values()].map(({ id, name, color, lane, time, far, out, item }) => ({ id, name, color, lane, time, far, out, item })),
+    });
   }
 
-  _tellRace() {
-    if (!this.race) return;
-    const text = this._raceText();
-    for (const id of this.race.entries.keys()) this.riders.get(id)?.link?.send(text);
-  }
+  _tellRace() { if (this.race) this._sendRiders(this._raceText()); }
+
+  _tellRiders(message) { this._sendRiders(JSON.stringify(message)); }
+
+  _sendRiders(text) { for (const id of this.race.entries.keys()) this.riders.get(id)?.link?.send(text); }
 }
+
+const isRiding = (entry) => entry !== undefined && entry.time === null && !entry.out;
+const isPlace = (p) => Array.isArray(p) && p.length === 3 && p.every((n) => Number.isFinite(n) && Math.abs(n) < 1e7);
 
 const isReport = (s) => Array.isArray(s) && s.length === REPORT_LENGTH && s.every((n) => Number.isFinite(n) && Math.abs(n) < 1e7);

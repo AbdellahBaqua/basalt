@@ -69,6 +69,13 @@ export class Tricks extends Component {
     return true;
   }
 
+  /** Knocks the rider down, just as a failed trick does. */
+  drop() {
+    this.trick = this._air = null;
+    this._boost = 0;
+    this._bail();
+  }
+
   onFixedUpdate(dt) {
     const { hero } = this;
     this._lost = Math.max(0, this._lost - dt);
@@ -137,7 +144,7 @@ export class Tricks extends Component {
   /** The board shoots off across the grass, and a new one turns up a moment later. */
   _bail() {
     const { hero, board, scene } = this, v = hero.body.velocity;
-    const loose = board && scene.create({
+    const loose = board?.active && scene.create({
       position: board.position, rotation: board.rotation,
       components: [new RigidBody({
         shape: Shapes.box([0.22, 0.05, 0.8], { layer: LAYER.DEBRIS, mask: LAYER.WORLD, friction: 0.35 }), mass: 3,

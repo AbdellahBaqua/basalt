@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { Room } from '../server/room.mjs';
 import { createWebServer } from '../server/web.mjs';
 import { REPORT_LENGTH, progressAt } from '../examples/tallgrass/race/rules.js';
+import { Vec3 } from '../src/index.js';
 import { Friend } from './friend.mjs';
 
 const SEED = Number(process.env.SEED ?? 1);
@@ -66,6 +67,28 @@ test('two riders race down the same mountain to the finish', async () => {
     for (const r of results) assert.ok(r.time > 20 && r.time < 200, `${r.name}: ${r.time}`);
     assert.ok(results[0].time <= results[1].time);
     assert.ok(Math.abs(results.find((r) => r.name === 'Ana').time - a.race.time) < 1e-6);
+  } finally { await stop(); }
+});
+
+test('a rocket follows another rider all the way over the network, and throws them off the board', async () => {
+  const { until, friends: [a, b], stop } = await setup('Ana', 'Ben');
+  try {
+    for (const f of [a, b]) f.ready();
+    await until(() => a.race?.at && b.race?.at, 10);
+    await until(() => a.race.far > 20 && b.race.far > 20, 30);
+    // Puts Ana next to a bazooka, wherever the ride has led.
+    const { game, battle } = a.race, there = game.pickups.find((p) => p.kind === 'bazooka' && p.far > a.race.far);
+    await until(() => battle.item, 3, () => game.hero.body.position.copy(there.position));
+    assert.equal(battle.item.kind, 'bazooka');
+    await until(() => battle.rivals.has(b.id), 2);
+    const { hero, tricks } = b.race.game;
+    let before = 0;
+    assert.equal(battle.fire('bazooka', game.hero.entity.position, new Vec3(0, 0, 1)), true);
+    await until(() => tricks._lost > 0, 8, () => { if (!tricks._lost) before = hero.body.velocity.length(); });
+    assert.ok(hero.body.velocity.length() < before * 0.6, `${before} m/s before, ${hero.body.velocity.length()} after`);
+    await until(() => a.hits.length, 2);
+    assert.deepEqual([a.hits[0], b.hits[0]], Array(2).fill({ by: a.id, at: b.id, kind: 'bazooka', how: 'hit' }));
+    assert.equal(battle.item, null);
   } finally { await stop(); }
 });
 

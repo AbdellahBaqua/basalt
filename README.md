@@ -71,7 +71,7 @@ Everyone opens the same address in a browser. Where the game runs decides how we
 2. Open `https://render.com/deploy?repo=` followed by the address of your repository, sign in and confirm.
 3. When it is ready, Render shows the address of the game. Add `/#race` to it.
 
-It runs in Frankfurt; `region` in `render.yaml` changes that, and the closer it is to the players, the better. After 15 minutes without visitors it goes to sleep, and the next visit takes about a minute to wake it. Every push to GitHub puts the new version online. Any other host for Node.js works too, as long as it runs a single copy of `node tools/serve.mjs --hosted` that keeps going: the race room lives in its memory. Hosts that start a new copy whenever they like, such as Vercel, can put two players into two different rooms.
+It runs in Frankfurt; `region` in `render.yaml` changes that, and the closer it is to the players, the better. After 15 minutes without visitors it goes to sleep, and the next visit takes about a minute to wake it. If your GitHub account is connected to Render, every push puts the new version online. Otherwise press Manual Deploy, then "Deploy latest commit". Any other host for Node.js works too, as long as it runs a single copy of `node tools/serve.mjs --hosted` that keeps going: the race room lives in its memory. Hosts that start a new copy whenever they like, such as Vercel, can put two players into two different rooms.
 
 **Racing.**
 
@@ -79,11 +79,21 @@ It runs in Frankfurt; `region` in `render.yaml` changes that, and the closer it 
 2. Send the address under "Invite a friend". Your friend opens it, types a name and joins.
 3. Choose the length and press Ready. The race starts 5 seconds after everyone is ready, and Unready stops the countdown. Another length needs a new Ready from everyone. If two or more are ready and someone else isn't, the race starts without them after 30 seconds.
 
-Everyone starts side by side on the same mountain, which is new for every race, and the first one through the gate wins. The finish goes right across the mountain, so any way down counts. Gliding and tricks work as usual; strawmen, weapons and stalls stay away. Riders go through each other. Up to 8 can take part, and whoever comes in the middle of a race joins the next one. A connection that breaks off has 15 seconds to come back. A race ends when everyone is through, or a minute or more after the first.
+Everyone starts side by side on the same mountain, which is new for every race, and the first one through the gate wins. The finish goes right across the mountain, so any way down counts. Gliding and tricks work as usual; strawmen and stalls stay away. Riders go through each other. Up to 8 can take part, and whoever comes in the middle of a race joins the next one. A connection that breaks off has 15 seconds to come back. A race ends when everyone is through, or a minute or more after the first.
 
 **Lag.** Your own ride never waits for the network. The others are shown where they were about a tenth of a second ago, plus the time that messages take. The list of riders shows how long yours need to the server and back: under 100 ms is good, and over 300 ms the others will lag.
 
 **The link.** `npm run online` gets it from [localhost.run](https://localhost.run), a free service that needs no account and nothing installed besides `ssh`, which is part of Windows, macOS and most Linux systems. The game's traffic goes through that service, and it is slow: with 20 messages a second, each took several seconds. The link is new every time and can change while you play; the page shows the current one. It stops working when you press Ctrl+C.
+
+**Weapons.** A hit throws a rider off the board, just like a failed trick. For 2.5 seconds after that, nobody can hit them again.
+
+| Weapon | Where from | How it works | Parry: raise the sword at most this long before it lands |
+| --- | --- | --- | --- |
+| Sword | Everyone has it | Left mouse button, reaches riders in front and beside you | 0.45 s |
+| Sniper | Blue lights on the course | 2 shots. Hold the right mouse button to aim; you glide straight on meanwhile | 0.16 s |
+| Bazooka | Orange lights on the course | 1 rocket, which follows the rider you look at | 0.35 s |
+
+The right mouse button raises the sword. A ring closes in on the middle of the view when something is coming, and turns bright when it is time to parry. That only works with the sword in hand: Q or the mouse wheel swaps weapons. A new weapon takes the place of the last one, and lies on the course again 8 seconds after someone took it.
 
 **What visitors can load.** The game's files (`index.html`, `src`, `examples` and `training`), and nothing else on the computer. Whoever knows the address can join the race.
 
@@ -95,7 +105,7 @@ Everyone starts side by side on the same mountain, which is new for every race, 
 
 If port 5173 is taken, add another one: `npm run online 5180`.
 
-To try races without a second person, run `node tests/friend.mjs` while the server runs: it joins as another rider.
+To try races without a second person, run `node tests/friend.mjs` while the server runs: it joins as another rider, and fights back.
 
 ## Train an agent to ride
 
@@ -190,5 +200,5 @@ A scene holds entities, and an entity holds components. A component can define `
 - Point and spot lights cast no shadows.
 - glTF files with morph targets or compression don't load. The glTF loader and skeletal animation have not been tried on many real models.
 - Agents train on the processor only.
-- In a race every rider's own computer works out their ride and measures their time. That keeps the game quick on slow connections, but it wouldn't stop a cheater.
+- In a race every rider's own computer works out their ride, measures their time, and says whom they hit and what they parried. That keeps the game quick on slow connections, but it wouldn't stop a cheater.
 - Tallgrass has been checked up to 400 km from where you start, about 5 hours of gliding without a stop.

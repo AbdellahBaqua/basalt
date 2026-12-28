@@ -306,6 +306,8 @@ export class Landmarks extends Component {
   start = null;
   /** The stalls, which need some room as well. */
   kiosks = null;
+  /** Other places to keep clear, `{ position }` each. */
+  keep = [];
   cell = 64;
   reach = 8;
 
@@ -346,6 +348,7 @@ export class Landmarks extends Component {
     const spot = () => [(ix + random.next()) * this.cell, (iz + random.next()) * this.cell];
     // Ramps stay clear too, and so does the ground just below them, where people come down.
     const clear = (x, z) => Math.hypot(x - this.start.x, z - this.start.z) > 14 && !(this.kiosks?.nearest({ x, z }).distance < 7) &&
+      !this.keep.some(({ position: p }) => Math.hypot(x - p.x, z - p.z) < 6) &&
       [0, 12, 24].every((d) => terrain.rampAt(x - down.x * d, z - down.z * d) === 0);
     const rocks = random.next() < 0.45 ? random.int(1, 3) : 0;
     const [rx, rz] = spot();

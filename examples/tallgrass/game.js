@@ -4,6 +4,8 @@ import { growing } from './looks.js';
 import { Effects, sounds } from './effects.js';
 import { Eyes, Hero } from './player.js';
 import { Hands } from './hands.js';
+import { RaceHands } from './race/weapons.js';
+import { pickupsOf } from './race/rules.js';
 import { Horde } from './strawman.js';
 import { Kiosks } from './shop.js';
 import { Tricks } from './tricks.js';
@@ -59,9 +61,10 @@ const tmp = new Vec3();
  * a new one each time unless it is given. `weather` is the `memory` of another game's skies. `driver` is a component that
  * moves the player instead of the keyboard and mouse. Without `view`, only what the ride depends on is built: the land, the
  * player, the tricks and whatever stands in the way. `lane` is for races: the player starts that many meters to the right of
- * the usual place, looking straight down the mountain, and there are no stalls.
+ * the usual place, looking straight down the mountain, and there are no stalls. `length` is that of the race, in meters:
+ * weapons lie along the course.
  */
-export function buildGame({ scenery = true, view = true, weather = {}, seed = Math.floor(Math.random() * 2 ** 32), driver = null, lane = null } = {}) {
+export function buildGame({ scenery = true, view = true, weather = {}, seed = Math.floor(Math.random() * 2 ** 32), driver = null, lane = null, length = 0 } = {}) {
   const terrain = new Terrain(seed), { down } = terrain, racing = lane !== null;
   const scene = new Scene({
     gravity: [0, -12, 0], drawn: view,
@@ -86,9 +89,13 @@ export function buildGame({ scenery = true, view = true, weather = {}, seed = Ma
   const ahead = { x: -Math.sin(side) * 12, z: -Math.cos(side) * 12 };
   const first = { x: start.x + ahead.x, z: start.z + ahead.z, yaw: Math.atan2(-ahead.x, -ahead.z) };
   const kiosks = racing ? null : scene.create({ name: 'Kiosks', components: [new Kiosks({ focus: player, first, reach: view ? 2 : 1 })] }).get(Kiosks);
+  const pickups = racing ? pickupsOf({ seed, length }).map((p) => {
+    const x = start.x + down.x * p.far - down.z * p.side, z = start.z + down.z * p.far + down.x * p.side;
+    return { ...p, position: new Vec3(x, terrain.heightAt(x, z) + 1.15, z) };
+  }) : [];
   // What is far away only has to be there if someone can see it.
-  const landmarks = scene.create({ name: 'Landmarks', components: [new Landmarks({ focus: player, start, kiosks, reach: view ? 8 : 2 })] }).get(Landmarks);
-  if (!view) return { scene, terrain, player, hero, tricks: player.add(new Tricks({ hero })), kiosks, landmarks, start };
+  const landmarks = scene.create({ name: 'Landmarks', components: [new Landmarks({ focus: player, start, kiosks, keep: pickups, reach: view ? 8 : 2 })] }).get(Landmarks);
+  if (!view) return { scene, terrain, player, hero, tricks: player.add(new Tricks({ hero })), kiosks, landmarks, pickups, start };
 
   // The first light comes in low, and from one side of the first view: it shows the shape of the hills best.
   const light = scene.create({ name: 'Sun', components: [new Light({ type: 'directional' })] }).get(Light);
@@ -96,7 +103,7 @@ export function buildGame({ scenery = true, view = true, weather = {}, seed = Ma
   const effects = scene.create({ name: 'Effects', components: [new Effects()] }).get(Effects);
 
   const camera = new Camera({ fov: 62, near: 0.05, far: 1700 });
-  const eyes = new Eyes({ hero, camera }), hands = new Hands({ hero, eyes, effects }), flashlight = new Flashlight();
+  const eyes = new Eyes({ hero, camera }), hands = new (racing ? RaceHands : Hands)({ hero, eyes, effects }), flashlight = new Flashlight();
   eyes.yaw = away;
   scene.create({ name: 'Camera', position: place.clone().add({ x: 0, y: 1.6, z: 0 }), components: [camera, eyes, hands, flashlight] });
   eyes.hands = hands;
@@ -118,7 +125,7 @@ export function buildGame({ scenery = true, view = true, weather = {}, seed = Ma
   };
   hero.onRam = () => eyes.shake(0.5);
   eyes.onStep = () => sounds.step(scene.engine?.audio);
-  return { scene, terrain, player, hero, eyes, hands, flashlight, horde, effects, tricks, kiosks, landmarks, skies, start };
+  return { scene, terrain, player, hero, eyes, hands, flashlight, horde, effects, tricks, kiosks, landmarks, pickups, skies, start };
 }
 
 /** The direction with the longest drop, so the first thing the player sees is somewhere to go. */

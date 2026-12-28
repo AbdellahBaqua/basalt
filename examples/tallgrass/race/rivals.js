@@ -2,7 +2,7 @@
 import { Component, Geometry, Material, MeshRenderer, RAD2DEG, Vec3, clamp, damp, lerp } from '../../../src/index.js';
 import { Rider } from '../rider.js';
 import { Tricks, TRICKS } from '../tricks.js';
-import { FLAGS, REPORTS } from './rules.js';
+import { FLAGS, REPORTS, WEAPONS } from './rules.js';
 
 const KEYS = Object.keys(TRICKS);
 /** How far ahead of the last report a rider may be moved on by guessing, in seconds. */
@@ -11,9 +11,10 @@ const GUESS = 0.3;
 const RECENT = 3 * REPORTS;
 
 /** What the others need to know about a player. `time` is in milliseconds since the start. */
-export function reportOf({ hero, tricks }, time, far) {
+export function reportOf({ hero, tricks, hands }, time, far) {
   const p = hero.entity.position, v = hero.body.velocity, { trick } = tricks, short = (n) => Math.round(n * 1000) / 1000;
-  const flags = (hero.grounded ? FLAGS.grounded : 0) | (tricks._lost > 0 ? FLAGS.noBoard : 0);
+  const flags = (hero.grounded ? FLAGS.grounded : 0) | (tricks._lost > 0 ? FLAGS.noBoard : 0) | (Math.max(0, WEAPONS.indexOf(hands?.holding)) * FLAGS.weapon)
+    | (hands?.guard ? FLAGS.guard : 0) | (hands?._swing ? FLAGS.swing : 0);
   return [Math.round(time), p.x, p.y, p.z, v.x, v.y, v.z, hero.yaw, hero.carve, flags, trick ? KEYS.indexOf(trick.key) : -1, trick?.t ?? 0, far].map(short);
 }
 
@@ -50,6 +51,7 @@ export class Rival extends Component {
     this.hero = {
       entity: { position: this.position }, body: { velocity: new Vec3() }, yaw: 0, grounded: true, gliding: true, carve: 0, fallen: false,
       get speedOverGround() { return Math.hypot(this.body.velocity.x, this.body.velocity.z); },
+      weapon: 'sword', guarding: false, swinging: false,
     };
     const { hero } = this, eyes = { yaw: 0, entity: { position: this.position } };
     this.eyes = eyes;
@@ -61,6 +63,9 @@ export class Rival extends Component {
 
   /** Riders go right through each other. Hidden for that moment, nobody sees one from the inside. */
   set hidden(on) { this.body.active = this.hero.gliding = !on; }
+
+  /** Where the rider probably is by now, while they are shown a moment ago. */
+  now(out) { return out.copy(this.position).addScaled(this.hero.body.velocity, Math.min(this._behind, 300) / 1000); }
 
   /** Puts the rider somewhere until the first report comes in. */
   place(position, yaw) {
@@ -126,6 +131,9 @@ export class Rival extends Component {
     hero.grounded = (a[9] & FLAGS.grounded) !== 0;
     tricks._air = hero.grounded ? null : AIR;
     tricks._lost = a[9] & FLAGS.noBoard ? 1 : 0;
+    hero.weapon = WEAPONS[Math.floor(a[9] / FLAGS.weapon) & 3] ?? 'sword';
+    hero.guarding = (a[9] & FLAGS.guard) !== 0;
+    hero.swinging = (a[9] & FLAGS.swing) !== 0;
     tricks.trick = a[10] >= 0 ? { key: KEYS[a[10]] ?? KEYS[0], t: a[11] + Math.max(0, t - a[0]) / 1000 } : null;
   }
 }

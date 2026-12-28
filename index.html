@@ -29,10 +29,13 @@
       <ol id="raceOrder"></ol>
     </div>
     <div id="tags" aria-hidden="true"></div>
+    <div id="scope" aria-hidden="true" hidden></div>
+    <div id="threat" role="status" hidden><i></i><i id="threatRing"></i><span id="threatText"></span></div>
     <div id="countdown" role="status"></div>
     <div id="weapon">
-      <div id="rounds"><span id="left">12</span> <small>/ 12</small></div>
+      <div id="rounds"><span id="left">12</span> <small id="most">/ 12</small></div>
       <div id="name">Pistol</div>
+      <div id="spare" hidden><kbd>Q</kbd><span id="spareName"></span></div>
     </div>
   </div>
   <p id="toast" role="status"></p>
@@ -47,7 +50,7 @@
     <p id="message">Loading…</p>
     <dl id="results" hidden></dl>
     <nav id="modes" aria-label="Main menu" hidden>
-      <button id="raceMode" type="button"><b>Online race</b><span>Race a friend down the same mountain. They join in their browser.</span></button>
+      <button id="raceMode" type="button"><b>Online race</b><span>Race friends down the same mountain, with swords, snipers and rockets. They join in their browser.</span></button>
       <a id="trainingMode" href="training/"><b>AI training</b><span>Watch the agent ride, and set what it earns points for.</span></a>
       <button id="soloMode" type="button"><b>Ride alone</b><span>Strawmen, sword and pistol, tricks, and no finish line.</span></button>
     </nav>
@@ -65,9 +68,11 @@
       <div><dt>Jump</dt><dd><kbd>Space</kbd> every 2 seconds</dd></div>
       <div><dt>Tricks</dt><dd><kbd>E</kbd>in a glide, or with <kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dd></div>
       <div><dt>Spin</dt><dd>Turn all the way around in the air</dd></div>
-      <div class="solo"><dt>Attack</dt><dd>Left mouse button</dd></div>
-      <div class="solo"><dt>Aim, parry</dt><dd>Right mouse button</dd></div>
+      <div><dt>Attack</dt><dd>Left mouse button</dd></div>
+      <div><dt>Aim, parry</dt><dd>Right mouse button</dd></div>
       <div class="solo"><dt>Swap, reload</dt><dd><kbd>1</kbd><kbd>2</kbd>or mouse wheel, <kbd>R</kbd></dd></div>
+      <div class="race"><dt>Swap</dt><dd><kbd>Q</kbd>or mouse wheel</dd></div>
+      <div class="race"><dt>Weapons</dt><dd>Glide through a light: blue is a sniper, orange a bazooka</dd></div>
       <div><dt>Flashlight</dt><dd><kbd>T</kbd></dd></div>
       <div class="solo"><dt>Smoke</dt><dd><kbd>F</kbd> to light up, hold it to inhale</dd></div>
       <div class="solo"><dt>Shop</dt><dd><kbd>E</kbd>at a stall with a red flag</dd></div>

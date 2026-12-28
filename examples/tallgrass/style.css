@@ -66,8 +66,8 @@ body:not([data-state='playing']) #hud { display: none; }
 
 /* ---- In a race ---- */
 
-body[data-mode='race'] :is(#tally, #vitals, #weapon, #sight, #mark, .solo) { display: none; }
-body:not([data-mode='race']) :is(#raceBoard, #tags, #countdown) { display: none; }
+body[data-mode='race'] :is(#tally, #vitals, .solo) { display: none; }
+body:not([data-mode='race']) :is(#raceBoard, #tags, #countdown, #scope, #threat, .race) { display: none; }
 #raceBoard { position: absolute; left: 1.75rem; top: 1.3rem; width: 15rem; font-size: 1.15rem; font-variant-numeric: tabular-nums lining-nums; }
 #racePlace { font: 400 2.4rem/1.1 var(--display); font-variant-numeric: lining-nums; }
 #raceClock { font-size: 1.5rem; line-height: 1.3; }
@@ -80,6 +80,24 @@ body:not([data-mode='race']) :is(#raceBoard, #tags, #countdown) { display: none;
 #countdown.small { font-size: clamp(1.8rem, 3.6vw, 2.9rem); }
 #tags div { position: absolute; left: 0; top: 0; padding: 0.1rem 0.5rem; border-radius: 0.3rem; background: var(--shade); border-bottom: 3px solid var(--color); font-size: 0.97rem; line-height: 1.35; white-space: nowrap; text-shadow: none; font-variant-numeric: tabular-nums lining-nums; }
 #tags b { font-weight: 700; }
+/* The rider a rocket would follow. */
+#tags .locked { background: #a8371f; }
+#tags .locked::after { content: ' \25CE'; }
+
+#spare { margin-top: 0.35rem; color: var(--bone-dim); }
+#spare kbd { margin-right: 0.45rem; }
+
+#scope { position: absolute; inset: 0; background: radial-gradient(circle at center, transparent calc(40vh - 3px), rgb(14 15 9) 40vh); }
+#scope::before, #scope::after { content: ''; position: absolute; background: rgb(14 15 9 / 0.85); }
+#scope::before { left: calc(50% - 0.75px); top: 10vh; width: 1.5px; height: 80vh; }
+#scope::after { top: calc(50% - 0.75px); left: calc(50% - 40vh); height: 1.5px; width: 80vh; }
+
+/* An attack on its way: the outer ring closes in, and the sword has to go up when it meets the inner one. */
+#threat { position: absolute; left: 50%; top: 50%; }
+#threat i { position: absolute; width: 8rem; height: 8rem; margin: -4rem; border: 4px solid rgb(246 240 221 / 0.55); border-radius: 50%; box-shadow: 0 0 6px rgb(20 22 12 / 0.7); }
+#threat #threatRing { border-color: #ff7a52; }
+#threat.now i, #threat.now #threatRing { border-color: var(--straw-bright); border-width: 8px; }
+#threat span { position: absolute; top: 5.2rem; transform: translateX(-50%); padding: 0.2rem 0.8rem; border-radius: 0.3rem; background: var(--shade); font-weight: 700; white-space: nowrap; }
 
 /* ---- Both ---- */
 

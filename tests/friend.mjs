@@ -5,7 +5,9 @@ import { randomBytes } from 'node:crypto';
 import { request } from 'node:http';
 import { request as secureRequest } from 'node:https';
 import { fileURLToPath } from 'node:url';
+import { Vec3 } from '../src/index.js';
 import { buildGame } from '../examples/tallgrass/game.js';
+import { Battle } from '../examples/tallgrass/race/battle.js';
 import { Link } from '../examples/tallgrass/race/link.js';
 import { reportOf } from '../examples/tallgrass/race/rivals.js';
 import { REPORTS, progressAt } from '../examples/tallgrass/race/rules.js';
@@ -70,9 +72,12 @@ export class Friend {
   /** What was heard about the other riders: the last report of each. */
   others = new Map();
 
-  /** With `willing`, it is always ready for the next race. */
-  constructor({ url, name, now, willing = false }) {
-    this.willing = willing;
+  /** Attacks this rider had a part in, and how they ended: `{ by, at, kind, how }`. */
+  hits = [];
+
+  /** With `willing`, it is always ready for the next race. With `fierce`, it fights, and parries one attack in three. */
+  constructor({ url, name, now, willing = false, fierce = false }) {
+    Object.assign(this, { willing, fierce });
     this.link = new Link({ url, name, now, Socket });
     this.link.onMessage = (m) => this._hear(m);
     this.link.open();
@@ -84,12 +89,37 @@ export class Friend {
       this.room = m;
       if (this.willing && m.phase === 'lobby' && !m.riders.find((r) => r.id === this.id)?.ready) this.ready();
     }
-    if (m.t === 'at') this.others.set(m.id, m.s);
+    if (m.t === 'at') {
+      this.others.set(m.id, m.s);
+      const place = new Vec3(...m.s.slice(1, 4));
+      this.race?.rivals.set(m.id, { position: place, now: (out) => out.copy(place) });
+    }
+    if (m.t === 'shot' || m.t === 'hit') this.race?.battle.hear(m);
     if (m.t !== 'race') return;
-    if (this.race?.number === m.number) { Object.assign(this.race, { at: m.at, entries: m.entries }); return; }
-    const { lane } = m.entries.find((e) => e.id === this.id);
-    this.race = { ...m, game: buildGame({ seed: m.seed, lane, view: false }), time: null, owed: 0, t: 0 };
+    if (this.race?.number === m.number) {
+      Object.assign(this.race, { at: m.at, entries: m.entries, gone: m.gone });
+      this.race.game.hands.holding = this.race.battle.item?.kind ?? 'sword';
+      return;
+    }
+    const { lane } = m.entries.find((e) => e.id === this.id), game = buildGame({ seed: m.seed, lane, length: m.length, view: false });
+    const race = (this.race = { ...m, game, rivals: new Map(), time: null, owed: 0, t: 0, rest: 2 });
+    game.hands = { holding: 'sword' };
+    race.battle = new Battle({ race, id: this.id, game, rivals: race.rivals, clock: () => this.link.now - race.at, send: (s) => this.link.send({ ...s, race: race.number }) });
+    race.battle.parries = () => this.fierce && Math.random() < 1 / 3;
+    race.battle.onLanded = ({ by, at, kind }, how) => { if (by === this.id || at === this.id) this.hits.push({ by, at, kind, how }); };
     this.link.send({ t: 'loaded', race: m.number });
+  }
+
+  /** Attacks with whatever is at hand, every few seconds. */
+  _fight(race, dt) {
+    const { battle, game } = race, from = game.hero.entity.position.clone(), { item } = battle;
+    game.hands._swing = race.rest > 1.6 && !item;
+    if ((race.rest -= dt) > 0) return;
+    const other = battle.target(from.clone().set(-Math.sin(game.hero.yaw), 0, -Math.cos(game.hero.yaw)));
+    if (item && other) {
+      battle.fire(item.kind, from, battle.placeOf(other.id).clone().sub(from).normalize());
+      race.rest = 4;
+    } else race.rest = battle.cut(new Set()) ? 2 : 0;
   }
 
   ready(on = true) { this.link.send({ t: 'ready', on }); }
@@ -110,6 +140,8 @@ export class Friend {
       if (Math.floor(race.t / 5) !== Math.floor((race.t - dt) / 5)) tricks.do('treflip');
     }
     scene.advance(dt);
+    race.battle.update();
+    if (this.fierce && clock > 0) this._fight(race, dt);
     race.far = progressAt(terrain, start, hero.entity.position);
     if (race.time === null && race.far >= race.length) {
       race.time = clock / 1000;
@@ -125,7 +157,7 @@ export class Friend {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [address = 'http://localhost:5173', name = 'Friend', races = '1'] = process.argv.slice(2);
-  const friend = new Friend({ url: `${address.replace(/^http/, 'ws')}/race`, name, willing: true });
+  const friend = new Friend({ url: `${address.replace(/^http/, 'ws')}/race`, name, willing: true, fierce: true });
   let last = performance.now(), number = 0, done = 0;
   friend.link.onState = (state, why) => { console.log(state, why); if (state === 'closed') process.exit(0); };
   setInterval(() => {

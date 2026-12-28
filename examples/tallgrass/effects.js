@@ -96,6 +96,23 @@ export const sounds = {
     a?.noise({ frequency: 700, to: 2600, filter: 'bandpass', q: 0.7, duration: 0.5, attack: 0.12, volume: 0.24 });
   },
   bail: (a) => { a?.noise({ frequency: 1200, to: 200, duration: 0.4, volume: 0.5 }); a?.noise({ frequency: 900, filter: 'bandpass', q: 5, duration: 0.07, delay: 0.16, volume: 0.45 }); a?.noise({ frequency: 700, filter: 'bandpass', q: 5, duration: 0.07, delay: 0.34, volume: 0.3 }); },
+  // A crack that rolls down the mountain.
+  snipe: (a, position) => {
+    a?.noise({ frequency: 7000, to: 300, duration: 0.42, volume: 0.8, q: 0.4, position });
+    a?.tone({ type: 'triangle', frequency: 150, to: 34, duration: 0.3, volume: 0.7, position });
+    a?.noise({ frequency: 700, to: 110, duration: 1.5, volume: 0.16, delay: 0.09, position });
+  },
+  launch: (a, position) => {
+    a?.noise({ frequency: 260, to: 1700, duration: 0.7, attack: 0.03, volume: 0.7, q: 0.6, position });
+    a?.tone({ type: 'sawtooth', frequency: 90, to: 48, duration: 0.35, volume: 0.35, position });
+  },
+  explode: (a, position, size = 1) => {
+    a?.noise({ frequency: 1900, to: 60, duration: 1.1, volume: 1.1 * size, q: 0.4, position });
+    a?.tone({ type: 'triangle', frequency: 95, to: 24, duration: 0.7, volume: 0.9 * size, position });
+  },
+  // Something is coming. The last one means: now.
+  alarm: (a, now) => a?.tone({ type: 'square', frequency: now ? 1320 : 880, duration: now ? 0.12 : 0.05, volume: now ? 0.16 : 0.09 }),
+  pickup: (a) => { a?.noise({ frequency: 1500, filter: 'bandpass', q: 3, duration: 0.06, volume: 0.4 }); for (const [i, f] of [494, 740].entries()) a?.tone({ type: 'triangle', frequency: f, duration: 0.16, delay: 0.05 + i * 0.08, volume: 0.15 }); },
   // The start of a race: three low beeps and a high one.
   count: (a, go) => a?.tone({ type: 'triangle', frequency: go ? 880 : 440, duration: go ? 0.6 : 0.16, volume: 0.22 }),
   finish: (a) => { for (const [i, f] of [523, 659, 784, 1047].entries()) a?.tone({ type: 'triangle', frequency: f, duration: i === 3 ? 0.7 : 0.16, delay: i * 0.12, volume: 0.18 }); },

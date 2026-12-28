@@ -350,7 +350,7 @@ const steel = new Material({
   surface: `
     s.roughness = 0.3 + 0.14 * noise(vec3(s.local.x * 300.0, s.local.y * 6.0, 1.0));
     s.normal += 0.7 * (vec3(noise(vec3(s.local.y * 6.0, 1.0, 2.0)), noise(vec3(s.local.y * 6.0, 7.0, 2.0)), noise(vec3(s.local.y * 6.0, 13.0, 2.0))) - 0.5);
-    s.albedo *= 0.8 + 0.35 * smoothstep(0.35, 0.8, abs(s.local.x) / 0.025);`,
+    s.albedo *= 0.8 + 0.35 * smoothstep(0.35, 0.8, abs(s.local.x) / 0.035);`,
 });
 const brass = new Material({ color: '#c99a45', metalness: 1, roughness: 0.35 });
 const walnut = new Material({
@@ -430,13 +430,64 @@ function swordBlade(length, width, thickness) {
 export const sword = {
   hand: fist(1, 24),
   body: [
-    { material: steel, geometry: placed(swordBlade(0.92, 0.05, 0.013), [0, 0.085, 0]) },
+    { material: steel, geometry: placed(swordBlade(0.95, 0.07, 0.015), [0, 0.085, 0]) },
     { material: brass, geometry: join(
-      placed(Geometry.roundedBox([0.17, 0.02, 0.032], 0.008, 3), [0, 0.072, 0]),
+      placed(Geometry.roundedBox([0.21, 0.024, 0.036], 0.009, 3), [0, 0.072, 0]),
       placed(Geometry.sphere(0.021, 14), [0, -0.105, 0]),
     ) },
     { material: walnut, geometry: placed(Geometry.cylinder(0.0135, 0.0155, 0.17, 12), [0, -0.012, 0]) },
   ],
+};
+
+const moved = (meshes, position) => meshes.map(({ material, geometry }) => ({ material, geometry: placed(geometry, position) }));
+const olive = new Material({ roughness: 0.6, surface: 's.albedo = vec3(0.095, 0.11, 0.045) * (0.8 + 0.4 * noise(s.local * 22.0));' });
+const signal = new Material({ color: '#c2402a', roughness: 0.5 });
+const lens = new Material({ color: '#16324a', metalness: 0.6, roughness: 0.08, emissive: '#2a6f9c', emissiveIntensity: 0.35 });
+/** Along the line of fire: from `front` to `back` in z, at a height above the grip. */
+const tube = (radius, front, back, height, wide = radius) => placed(Geometry.cylinder(wide, radius, back - front, 18), [0, height, (front + back) / 2], [90, 0, 0]);
+
+/** Forward is -Z and the grip is at the origin. `sight` is the height of the scope. */
+export const sniper = {
+  hand: [...fist(1, 62), ...moved(fist(-1, 40), [0, -0.012, -0.34])],
+  body: [
+    { material: gunmetal, geometry: join(
+      tube(0.0125, -0.98, -0.18, 0.072), tube(0.02, -1.05, -0.95, 0.072),
+      placed(Geometry.roundedBox([0.04, 0.058, 0.3], 0.008, 2), [0, 0.064, -0.09]),
+      placed(Geometry.roundedBox([0.026, 0.09, 0.07], 0.006, 2), [0, 0, -0.11], [8, 0, 0]),
+      placed(Geometry.cylinder(0.006, 0.006, 0.06, 8), [0.045, 0.07, 0.02], [0, 0, 70]), placed(Geometry.sphere(0.012, 10), [0.075, 0.06, 0.02]),
+      tube(0.019, -0.24, 0.06, 0.142), tube(0.029, -0.32, -0.23, 0.142), tube(0.025, 0.05, 0.1, 0.142),
+      ...[-0.17, 0].map((z) => placed(Geometry.box([0.014, 0.05, 0.022]), [0, 0.108, z])),
+    ) },
+    { material: walnut, geometry: join(
+      placed(Geometry.roundedBox([0.046, 0.044, 0.38], 0.014, 3), [0, 0.046, -0.37]),
+      placed(Geometry.roundedBox([0.034, 0.1, 0.05], 0.012, 3), [0, 0, 0.012], [16, 0, 0]),
+      placed(Geometry.roundedBox([0.04, 0.085, 0.28], 0.016, 3), [0, 0.022, 0.2], [6, 0, 0]),
+      placed(Geometry.roundedBox([0.026, 0.08, 0.034], 0.01, 3), [0, -0.012, -0.34]),
+    ) },
+    { material: lens, geometry: join(tube(0.026, -0.323, -0.319, 0.142), tube(0.022, 0.099, 0.103, 0.142)) },
+  ],
+  sight: 0.142,
+  muzzle: [0, 0.072, -1.07],
+};
+
+/** Stands for itself in the air, and looks out of the bazooka before that. Forward is -Z, the middle at the origin. */
+export const rocket = [
+  { material: olive, geometry: join(tube(0.045, -0.12, 0.2, 0), ...[0, 90].map((a) => placed(Geometry.box([0.2, 0.008, 0.1]), [0, 0, 0.17], [0, 0, a]))) },
+  { material: signal, geometry: join(placed(Geometry.cone(0.062, 0.2, 18), [0, 0, -0.27], [-90, 0, 0]), tube(0.062, -0.17, -0.1, 0, 0.045)) },
+];
+
+export const bazooka = {
+  hand: [...fist(1, 62), ...moved(fist(-1, 40), [0, -0.012, -0.3])],
+  body: [
+    { material: olive, geometry: join(tube(0.066, -0.56, 0.5, 0.125), tube(0.066, 0.5, 0.64, 0.125, 0.105), tube(0.078, -0.6, -0.54, 0.125)) },
+    { material: gunmetal, geometry: join(
+      ...[-0.34, 0.24].map((z) => tube(0.071, z - 0.015, z + 0.015, 0.125)),
+      placed(Geometry.roundedBox([0.012, 0.07, 0.014], 0.003, 1), [-0.05, 0.215, -0.42]), placed(Geometry.torus(0.024, 0.004, 18, 8), [-0.05, 0.265, -0.42]),
+    ) },
+    { material: walnut, geometry: join(...[0.012, -0.3].map((z) => placed(Geometry.roundedBox([0.032, 0.12, 0.044], 0.012, 3), [0, 0, z], [12, 0, 0]))) },
+    ...rocket.slice(1).map(({ material, geometry }) => ({ material, geometry: placed(geometry, [0, 0.125, -0.46]) })),
+  ],
+  muzzle: [0, 0.125, -0.8],
 };
 
 /** The hand that smokes: the cigarette sits between two raised fingers. */

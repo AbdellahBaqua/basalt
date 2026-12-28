@@ -166,13 +166,13 @@ export class PlayerInput extends Component {
     }
 
     if (input.wasPressed('KeyT')) this.flashlight?.toggle();
-    if (!hands) return; // In a race they are empty.
-    if (input.wasPressed('Digit1')) hands.take('pistol');
-    if (input.wasPressed('Digit2')) hands.take('sword');
-    if (input.wasPressed('KeyQ') || (!input.suspended && Math.abs(m.wheel) > 20)) hands.take(hands.holding === 'pistol' ? 'sword' : 'pistol');
-    if (input.wasPressed('fire')) hands.attack();
+    const { slots } = hands;
+    if (input.wasPressed('Digit1')) hands.take(slots[0]);
+    if (input.wasPressed('Digit2')) hands.take(slots[1]);
+    if (input.wasPressed('KeyQ') || (!input.suspended && Math.abs(m.wheel) > 20)) hands.take(slots[hands.holding === slots[0] ? 1 : 0]);
+    if (!held && input.wasPressed('fire')) hands.attack();
     if (input.wasPressed('KeyR')) hands.reload();
-    hands.aiming = input.isDown('aim') || input.wasPressed('aim');
+    hands.aiming = !held && (input.isDown('aim') || input.wasPressed('aim'));
     if (input.wasPressed('smoke')) hands.smoke();
     hands.inhaling = input.isDown('smoke');
   }
@@ -210,12 +210,15 @@ export class Eyes extends Component {
   _kick = 0;
   _shake = 0;
   _wide = 0;
+  /** How far the view is turned away from where the player is headed. */
+  _apart = 0;
 
   look(dx, dy) {
-    const slow = lerp(1, 0.55, this.hands?.aim ?? 0);
+    const { hands } = this, slow = lerp(1, (hands?.zoom ?? 40) / 73, hands?.aim ?? 0);
     this.yaw -= dx * slow;
+    if (hands?.free) this._apart -= dx * slow;
     this.pitch = clamp(this.pitch - dy * slow, -1.45, 1.45);
-    this.hero.yaw = this.yaw;
+    this.hero.yaw = this.yaw - this._apart;
   }
 
   /** Throws the view upward, as a shot does. */
@@ -226,6 +229,12 @@ export class Eyes extends Component {
   onLateUpdate(dt) {
     const { hero, entity } = this, speed = hero.speedOverGround;
     if (this.showcase) { this.yaw += dt * 0.035; hero.yaw = this.yaw; }
+    if (this._apart && !this.hands?.free) {
+      // Done looking around: the view comes back, the short way.
+      const apart = this._apart - Math.round(this._apart / (Math.PI * 2)) * Math.PI * 2;
+      this._apart = Math.abs(apart) < 1e-3 ? 0 : damp(apart, 0, 9, dt);
+      this.yaw = hero.yaw + this._apart;
+    }
 
     // One spring takes landings, another the weight of a low stance.
     this._dipSpeed += (-this._dip * 130 - this._dipSpeed * 15) * dt;
@@ -253,6 +262,6 @@ export class Eyes extends Component {
     );
 
     this._wide = damp(this._wide, hero.gliding || !hero.grounded ? clamp((speed - 6) * 0.55, 0, 14) * m : 0, 4, dt);
-    this.camera.fov = lerp(62 + this._wide, 40, this.hands?.aim ?? 0);
+    this.camera.fov = lerp(62 + this._wide, this.hands?.zoom ?? 40, this.hands?.aim ?? 0);
   }
 }

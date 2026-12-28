@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { Room } from '../server/room.mjs';
 import { Tunnel } from '../server/tunnel.mjs';
 import { createWebServer, homeAddresses, publicFile } from '../server/web.mjs';
-import { COUNTDOWN, LENGTHS, MAX_RIDERS, REPORT_LENGTH, STARTING, clockText, laneOf, ordinal, tidyName } from '../examples/tallgrass/race/rules.js';
+import {
+  COUNTDOWN, LENGTHS, MAX_RIDERS, REPORT_LENGTH, RETURN, SHOTS, STARTING, clockText, flightOf, laneOf, ordinal, pickupsOf, tidyName,
+} from '../examples/tallgrass/race/rules.js';
 
 // ---- The room, without a network ----
 
@@ -215,6 +217,102 @@ test('alone, a rider can wait for others or go right away', () => {
   come('Ben');
   a.say({ t: 'start' });
   assert.equal(room.phase, 'lobby', 'not over the head of someone else');
+});
+
+/** Two riders in the middle of a race, with the first weapon of each kind on the course. */
+function fight() {
+  const s = pair(), all = pickupsOf({ seed: 42, length: LENGTHS.medium }), of = (kind) => all.find((p) => p.kind === kind);
+  const say = (r, m) => r.say({ race: 1, ...m }), stand = (r, far, x = 0) => { const a = report(far); a[1] = x; say(r, { t: 'at', s: a }); };
+  s.wait(COUNTDOWN + 1000);
+  for (const r of [s.a, s.b]) stand(r, of('sniper').far);
+  return { ...s, say, stand, of, item: (id) => s.a.last('race').entries.find((e) => e.id === id).item };
+}
+
+test('a weapon on the course goes to the first who takes it, and comes back later', () => {
+  const { a, b, say, stand, of, item, wait } = fight(), { id } = of('sniper');
+  say(a, { t: 'take', id });
+  assert.deepEqual(item(1), { kind: 'sniper', shots: SHOTS.sniper });
+  assert.ok(b.last('race').gone[id] > 0);
+  say(b, { t: 'take', id });
+  assert.equal(item(2), null, 'someone else was faster');
+  wait(RETURN + 250);
+  stand(b, of('sniper').far + 400);
+  say(b, { t: 'take', id });
+  assert.equal(item(2), null, 'too far away');
+  stand(b, of('sniper').far - 10);
+  say(b, { t: 'take', id });
+  assert.equal(item(2).kind, 'sniper');
+  // Another one takes the place of the first.
+  say(a, { t: 'take', id: of('bazooka').id });
+  assert.deepEqual(item(1), { kind: 'bazooka', shots: 1 });
+  for (const wrong of [-1, 1e9, '0', null, 'length']) say(a, { t: 'take', id: wrong });
+  assert.equal(a.ended, null);
+});
+
+test('a sniper has two shots, a bazooka one, and nobody can fire what they don\u2019t have', () => {
+  const { room, a, b, say, of, item, wait } = fight(), shots = () => b.heard.filter((m) => m.t === 'shot');
+  say(a, { t: 'fire', kind: 'sniper', at: 2 });
+  assert.equal(shots().length, 0);
+  say(a, { t: 'take', id: of('sniper').id });
+  say(a, { t: 'fire', kind: 'bazooka', at: 2 });
+  say(a, { t: 'fire', kind: 'toString', at: 2 });
+  assert.equal(shots().length, 0);
+  say(a, { t: 'fire', kind: 'sniper', at: 2, to: [1, 2, 3] });
+  assert.deepEqual([shots()[0].by, shots()[0].at, shots()[0].kind, shots()[0].to], [1, 2, 'sniper', [1, 2, 3]]);
+  assert.equal(shots()[0].lands, room.now() + flightOf('sniper'));
+  say(a, { t: 'fire', kind: 'sniper', at: 2 });
+  assert.equal(shots().length, 1, 'not that fast');
+  wait(1000);
+  // Missed: everyone sees it, and it counts.
+  say(a, { t: 'fire', kind: 'sniper', at: null, to: [1, 2, 'x'] });
+  assert.deepEqual([shots()[1].at, shots()[1].to, item(1)], [null, null, null]);
+  wait(1000);
+  say(a, { t: 'take', id: of('bazooka').id });
+  for (const at of [null, 1, 99]) say(a, { t: 'fire', kind: 'bazooka', at });
+  assert.equal(item(1).shots, 1, 'a rocket needs someone to follow');
+  say(a, { t: 'fire', kind: 'bazooka', at: 2 });
+  assert.equal(shots()[2].kind, 'bazooka');
+  assert.equal(item(1), null);
+});
+
+test('only the rider who was attacked says how it ended, once', () => {
+  const { a, b, say, stand, of, wait } = fight(), hits = () => a.heard.filter((m) => m.t === 'hit');
+  say(a, { t: 'fire', kind: 'sword', at: 2 });
+  const { n } = b.last('shot');
+  say(a, { t: 'felt', n, how: 'hit' });
+  assert.equal(hits().length, 0);
+  say(b, { t: 'felt', n, how: 'parried' });
+  say(b, { t: 'felt', n, how: 'hit' });
+  assert.deepEqual(hits().map(({ by, at, kind, how }) => [by, at, kind, how]), [[1, 2, 'sword', 'parried']]);
+  stand(b, of('sniper').far, 30);
+  say(a, { t: 'fire', kind: 'sword', at: 2 });
+  assert.equal(b.last('shot').n, n, 'out of reach');
+  stand(b, of('sniper').far, 2);
+  say(a, { t: 'fire', kind: 'sword', at: 2 });
+  wait(6000);
+  say(b, { t: 'felt', n: n + 1, how: 'hit' });
+  assert.equal(hits().length, 1, 'far too late');
+});
+
+test('whoever is through the finish neither attacks nor gets attacked', () => {
+  const { a, b, say, of, item, wait } = fight();
+  say(a, { t: 'take', id: of('bazooka').id });
+  wait(30_000);
+  say(b, { t: 'finish', time: 29 });
+  say(a, { t: 'fire', kind: 'bazooka', at: 2 });
+  say(b, { t: 'fire', kind: 'sword', at: 1 });
+  assert.equal(a.last('shot'), undefined);
+  assert.equal(item(1).shots, 1);
+});
+
+test('the weapons on a course are the same for everyone, and both kinds are always near', () => {
+  for (const length of Object.values(LENGTHS)) {
+    const all = pickupsOf({ seed: 4_294_967_295, length });
+    assert.deepEqual(all, pickupsOf({ seed: 4_294_967_295, length }));
+    assert.ok(all.every((p, i) => p.id === i && p.far > 100 && p.far < length - 40));
+    for (const p of all) assert.ok(all.some((q) => q.kind !== p.kind && Math.hypot(q.far - p.far, q.side - p.side) < 20));
+  }
+  assert.ok(flightOf('bazooka', 10) >= 1400 && flightOf('bazooka', 5000) <= 4500);
 });
 
 test('nonsense and floods are cut off, and bad reports go no further', () => {

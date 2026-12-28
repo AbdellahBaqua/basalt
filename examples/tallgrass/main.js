@@ -172,7 +172,7 @@ function lobby() {
   history.replaceState(null, '', '#race');
   show('race');
   online.draw();
-  ($('joinForm').hidden ? $('startRace') : $('riderName')).focus({ preventScroll: true });
+  ($('joinForm').hidden ? $('ready') : $('riderName')).focus({ preventScroll: true });
 }
 
 /** Leaves the race and the room, and goes back to the main menu. */

@@ -70,7 +70,9 @@ export class Friend {
   /** What was heard about the other riders: the last report of each. */
   others = new Map();
 
-  constructor({ url, name, now }) {
+  /** With `willing`, it is always ready for the next race. */
+  constructor({ url, name, now, willing = false }) {
+    this.willing = willing;
     this.link = new Link({ url, name, now, Socket });
     this.link.onMessage = (m) => this._hear(m);
     this.link.open();
@@ -78,7 +80,10 @@ export class Friend {
 
   _hear(m) {
     if (m.t === 'welcome') this.id = m.id;
-    if (m.t === 'room') this.room = m;
+    if (m.t === 'room') {
+      this.room = m;
+      if (this.willing && m.phase === 'lobby' && !m.riders.find((r) => r.id === this.id)?.ready) this.ready();
+    }
     if (m.t === 'at') this.others.set(m.id, m.s);
     if (m.t !== 'race') return;
     if (this.race?.number === m.number) { Object.assign(this.race, { at: m.at, entries: m.entries }); return; }
@@ -86,6 +91,8 @@ export class Friend {
     this.race = { ...m, game: buildGame({ seed: m.seed, lane, view: false }), time: null, owed: 0, t: 0 };
     this.link.send({ t: 'loaded', race: m.number });
   }
+
+  ready(on = true) { this.link.send({ t: 'ready', on }); }
 
   /** Rides on for `dt` seconds. */
   step(dt) {
@@ -118,7 +125,7 @@ export class Friend {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [address = 'http://localhost:5173', name = 'Friend', races = '1'] = process.argv.slice(2);
-  const friend = new Friend({ url: `${address.replace(/^http/, 'ws')}/race`, name });
+  const friend = new Friend({ url: `${address.replace(/^http/, 'ws')}/race`, name, willing: true });
   let last = performance.now(), number = 0, done = 0;
   friend.link.onState = (state, why) => { console.log(state, why); if (state === 'closed') process.exit(0); };
   setInterval(() => {

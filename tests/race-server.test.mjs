@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { Room } from '../server/room.mjs';
 import { Tunnel } from '../server/tunnel.mjs';
 import { createWebServer, homeAddresses, publicFile } from '../server/web.mjs';
-import { COUNTDOWN, LENGTHS, MAX_RIDERS, REPORT_LENGTH, clockText, laneOf, ordinal, tidyName } from '../examples/tallgrass/race/rules.js';
+import { COUNTDOWN, LENGTHS, MAX_RIDERS, REPORT_LENGTH, STARTING, clockText, laneOf, ordinal, tidyName } from '../examples/tallgrass/race/rules.js';
 
 // ---- The room, without a network ----
 
@@ -26,14 +26,15 @@ function setup() {
     return link;
   };
   const wait = (ms) => { for (let i = 0; i < ms; i += 250) { world.t += 250; room.tick(); } };
-  return { room, come, wait };
+  const start = (...riders) => { for (const r of riders) r.say({ t: 'ready', on: true }); wait(STARTING); };
+  return { room, come, wait, start };
 }
 const report = (far) => { const s = Array(REPORT_LENGTH).fill(0); s[REPORT_LENGTH - 1] = far; return s; };
 
 /** Two riders, waiting for the start signal. */
 function pair() {
   const s = setup(), a = s.come('Ana', { local: true }), b = s.come('Ben');
-  a.say({ t: 'start' });
+  s.start(a, b);
   for (const r of [a, b]) r.say({ t: 'loaded', race: 1 });
   return { ...s, a, b };
 }
@@ -42,7 +43,7 @@ test('two riders race: same land, one start, times and places', () => {
   const { room, a, b, wait } = pair(), race = b.last('race');
   assert.equal(race.seed, 42);
   assert.equal(race.length, LENGTHS.medium);
-  assert.equal(race.at, 1000 + COUNTDOWN);
+  assert.equal(race.at, 1000 + STARTING + COUNTDOWN);
   assert.deepEqual(race, a.last('race'));
   assert.deepEqual(race.entries.map((e) => e.lane), [-1.25, 1.25]);
   assert.equal(new Set(race.entries.map((e) => e.color)).size, 2);
@@ -62,42 +63,20 @@ test('two riders race: same land, one start, times and places', () => {
 });
 
 test('the race starts only when everyone has built the land, but does not wait forever', () => {
-  const { room, come, wait } = setup(), a = come('Ana'), b = come('Ben');
-  a.say({ t: 'start' });
+  const { room, come, start } = setup(), a = come('Ana'), b = come('Ben');
+  start(a, b);
   a.say({ t: 'loaded', race: 1 });
   assert.equal(room.phase, 'loading');
   b.say({ t: 'loaded', race: 1 });
   assert.equal(room.phase, 'racing');
 
   const s = setup(), c = s.come('Cleo');
-  s.come('Dan');
-  c.say({ t: 'start' });
+  s.start(c, s.come('Dan'));
   c.say({ t: 'loaded', race: 1 });
   s.wait(20_000);
   assert.equal(s.room.phase, 'loading');
   s.wait(6000);
   assert.equal(s.room.phase, 'racing');
-  wait(0);
-});
-
-test('the rider on the host’s computer leads, and only the leader sets up the race', () => {
-  const { room, come } = setup(), b = come('Ben');
-  assert.equal(b.last('room').leader, 1);
-  const a = come('Ana', { local: true });
-  assert.equal(b.last('room').leader, 2);
-  b.say({ t: 'length', value: 'long' });
-  b.say({ t: 'start' });
-  assert.equal(room.length, 'medium');
-  assert.equal(room.phase, 'lobby');
-  a.say({ t: 'length', value: 'constructor' });
-  assert.equal(room.length, 'medium');
-  a.say({ t: 'length', value: 'long' });
-  assert.equal(b.last('room').length, 'long');
-  // The addresses to invite others with are the host's business.
-  assert.ok(a.last('room').hosting);
-  assert.equal(b.last('room').hosting, undefined);
-  a.close(1001);
-  assert.equal(b.last('room').leader, 1);
 });
 
 test('a broken connection can come back into the race, a closed page leaves it', () => {
@@ -134,8 +113,8 @@ test('a second connection with the same key takes over, and the old one is not h
 });
 
 test('the race ends a while after the first finish, and the rest are ranked by how far they got', () => {
-  const { room, come, wait } = setup(), riders = ['Ana', 'Ben', 'Cleo'].map((n) => come(n));
-  riders[0].say({ t: 'start' });
+  const { room, come, wait, start } = setup(), riders = ['Ana', 'Ben', 'Cleo'].map((n) => come(n));
+  start(...riders);
   for (const r of riders) r.say({ t: 'loaded', race: 1 });
   wait(COUNTDOWN + 50_000);
   riders[0].say({ t: 'at', race: 1, s: report(300) });
@@ -167,7 +146,75 @@ test('on a hosted server everyone sees how to invite others', () => {
   assert.equal(a.last('room').hosting, undefined);
   room.setHosting({ mode: 'hosted' });
   for (const r of [a, b]) assert.equal(r.last('room').hosting.mode, 'hosted');
-  assert.equal(b.last('room').leader, a.last('welcome').id, 'whoever came first sets up the race');
+});
+
+test('the race begins 5 seconds after everyone is ready, and anyone can still call it off', () => {
+  const { room, come, wait } = setup(), a = come('Ana', { local: true }), b = come('Ben'), now = (r) => r.last('room');
+  a.say({ t: 'ready', on: true });
+  assert.deepEqual(now(b).riders.map((r) => r.ready), [true, false]);
+  wait(60_000);
+  assert.equal(now(b).startIn, null, 'one of two is not enough');
+  b.say({ t: 'ready', on: true });
+  assert.equal(now(a).startIn, 5000);
+  wait(4000);
+  a.say({ t: 'ready', on: false });
+  assert.equal(now(b).startIn, null);
+  wait(60_000);
+  assert.equal(room.phase, 'lobby');
+  a.say({ t: 'ready', on: true });
+  wait(4750);
+  assert.equal(room.phase, 'lobby');
+  wait(250);
+  assert.equal(room.phase, 'loading');
+  a.say({ t: 'ready', on: false });
+  assert.equal(room.phase, 'loading', 'too late to change their mind');
+
+  for (const r of [a, b]) r.say({ t: 'quit', race: 1 });
+  assert.equal(room.phase, 'lobby');
+  assert.deepEqual(now(a).riders.map((r) => r.ready), [false, false], 'the next race needs a new yes');
+  // Another length is another race.
+  for (const r of [a, b]) r.say({ t: 'ready', on: true });
+  b.say({ t: 'length', value: 'constructor' });
+  assert.equal(now(a).startIn, 5000);
+  b.say({ t: 'length', value: 'long' });
+  assert.deepEqual([now(a).length, now(a).startIn, now(a).riders[0].ready], ['long', null, false]);
+  // The addresses to invite others with are the host's business.
+  assert.ok(now(a).hosting);
+  assert.equal(now(b).hosting, undefined);
+});
+
+test('nobody can hold up the others forever, and nobody races against an empty lane', () => {
+  const { room, come, wait } = setup(), a = come('Ana'), b = come('Ben'), c = come('Cleo');
+  for (const r of [a, b]) r.say({ t: 'ready', on: true });
+  assert.equal(c.last('room').startIn, 30_000);
+  wait(20_000);
+  const d = come('Dan');
+  assert.equal(d.last('room').startIn, 30_000, 'whoever has just come gets the same time');
+  d.close(1001);
+  c.close(1006);
+  assert.equal(a.last('room').startIn, 5000, 'a lost connection does not count');
+  b.close(1006);
+  assert.equal(a.last('room').startIn, null, 'only one left');
+  const again = come('Cleo', { key: c.last('welcome').key }), back = come('Ben', { key: b.last('welcome').key });
+  assert.equal(back.last('room').startIn, 30_000);
+  wait(30_000);
+  assert.deepEqual([...room.race.entries.values()].map((e) => e.name), ['Ana', 'Ben']);
+  assert.equal(again.last('race'), undefined);
+  assert.equal(again.last('room').phase, 'loading');
+});
+
+test('alone, a rider can wait for others or go right away', () => {
+  const { room, come, wait } = setup(), a = come('Ana');
+  a.say({ t: 'ready', on: true });
+  wait(60_000);
+  assert.equal(room.phase, 'lobby');
+  a.say({ t: 'start' });
+  assert.equal(room.phase, 'loading');
+  assert.equal(room.race.entries.size, 1);
+  a.say({ t: 'quit', race: 1 });
+  come('Ben');
+  a.say({ t: 'start' });
+  assert.equal(room.phase, 'lobby', 'not over the head of someone else');
 });
 
 test('nonsense and floods are cut off, and bad reports go no further', () => {

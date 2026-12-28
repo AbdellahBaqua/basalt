@@ -77,7 +77,7 @@ It runs in Frankfurt; `region` in `render.yaml` changes that, and the closer it 
 
 1. Open the address, with `/#race` at the end. On your own computer it is http://localhost:5173/#race. Type your name and press Join.
 2. Send the address under "Invite a friend". Your friend opens it, types a name and joins.
-3. Choose the length and press Start race. If nobody plays on the server's own computer, whoever joined first does this.
+3. Choose the length and press Ready. The race starts 5 seconds after everyone is ready, and Unready stops the countdown. Another length needs a new Ready from everyone. If two or more are ready and someone else isn't, the race starts without them after 30 seconds.
 
 Everyone starts side by side on the same mountain, which is new for every race, and the first one through the gate wins. The finish goes right across the mountain, so any way down counts. Gliding and tricks work as usual; strawmen, weapons and stalls stay away. Riders go through each other. Up to 8 can take part, and whoever comes in the middle of a race joins the next one. A connection that breaks off has 15 seconds to come back. A race ends when everyone is through, or a minute or more after the first.
 

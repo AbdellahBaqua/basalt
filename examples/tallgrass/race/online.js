@@ -3,7 +3,7 @@ import { $, el, updater } from '../page.js';
 import { sounds } from '../effects.js';
 import { Link } from './link.js';
 import { Finish, Rival, reportOf } from './rivals.js';
-import { LENGTHS, REPORTS, byPlace, clockText, ordinal, progressAt } from './rules.js';
+import { LENGTHS, REPORTS, STARTING, byPlace, clockText, ordinal, progressAt } from './rules.js';
 
 const HOSTING = {
   local: () => 'Only this computer can join right now. In the same Wi-Fi, stop the server with Ctrl+C and start it with "npm run host". For a friend elsewhere, put the game online: the README says how.',
@@ -11,6 +11,8 @@ const HOSTING = {
   wifi: ({ links, note }) => note || `Your friend opens ${links.length > 1 ? 'one of these addresses' : 'this address'} in a browser, in the same Wi-Fi as you:`,
   online: ({ links, note }) => note || (links.length ? 'This link opens the game in your friend\u2019s browser. It is too slow for a good race: you will see each other lag.' : 'Making a link for your friend\u2026'),
 };
+/** `Ana, Ben and Cleo` */
+const listed = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
 /** Seconds between the end of the race and the results. */
 const APPLAUSE = 2.5;
 
@@ -34,7 +36,10 @@ export class Online {
     $('joinForm').addEventListener('submit', (e) => { e.preventDefault(); this.join(); });
     $('length').replaceChildren(...Object.entries(LENGTHS).map(([value, meters]) => el('option', { value }, `${meters / 1000} km`)));
     $('length').addEventListener('change', () => this.link?.send({ t: 'length', value: $('length').value }));
-    $('startRace').addEventListener('click', () => this.link?.send({ t: 'start' }));
+    $('ready').addEventListener('click', () => this.link?.send({ t: 'ready', on: !this._me?.ready }));
+    $('alone').addEventListener('click', () => this.link?.send({ t: 'start' }));
+    // Counts down the seconds until the race begins.
+    setInterval(() => { if (this.room?.startIn != null) this._say(); }, 200);
     this.draw();
   }
 
@@ -104,6 +109,7 @@ export class Online {
       this._hearRace(m);
     } else if (m.t === 'room') {
       this.room = m;
+      this._startAt = performance.now() + m.startIn;
       if (this.race && m.phase === 'lobby' && !this._over) {
         this._over = setTimeout(() => { this._forget(); this.draw(); this.ended(); }, this.race.game ? APPLAUSE * 1000 : 0);
       }
@@ -226,6 +232,25 @@ export class Online {
 
   // ---- The lobby ----
 
+  get _me() { return this.room?.riders.find((r) => r.id === this.id); }
+
+  /** What is going on, or what to do next. */
+  _say() {
+    const { room, race } = this, broken = this.link?.state === 'broken', others = room.riders.filter((r) => r.id !== this.id);
+    const slow = listed(room.riders.filter((r) => r.here && !r.ready).map((r) => (r.id === this.id ? 'you' : r.name)));
+    const seconds = Math.max(1, Math.ceil((this._startAt - performance.now()) / 1000)), ready = this._me?.ready;
+    this._note(
+      broken ? 'The connection broke off. Trying again\u2026'
+        : race ? 'Building the mountain\u2026'
+          : room.phase !== 'lobby' ? 'A race is under way. You\u2019ll be in the next one.'
+            : room.startIn !== null ? (slow ? `Waiting for ${slow}. The race starts anyway in ${seconds} s.` : `Everyone is ready. The race starts in ${seconds}\u2026`)
+              : !others.length ? (ready ? 'You\u2019re ready. Waiting for someone to join.' : 'Nobody else is here yet.')
+                : ready ? `Waiting for ${slow ?? 'someone'} to get ready.`
+                  : `Press Ready when you are. The race starts ${STARTING / 1000} seconds after everyone is.`,
+      broken,
+    );
+  }
+
   /** Shows how things stand on the race screen. */
   draw() {
     const { room, race } = this, state = this.link?.state ?? 'closed', inside = room !== null && state !== 'closed';
@@ -238,21 +263,13 @@ export class Online {
       this._note(this._problem || (state === 'connecting' ? 'Connecting\u2026' : 'First across the finish line wins. Everyone rides the same mountain, new for every race.'), this._problem !== '');
       return;
     }
-    const { riders, leader, phase, results, length, hosting } = room, mine = leader === this.id, others = riders.filter((r) => r.id !== this.id).length;
+    const { riders, phase, results, length, hosting } = room, ready = this._me?.ready, others = riders.length > 1, waiting = phase === 'lobby';
     const place = results ? results.findIndex((r) => r.id === this.id) + 1 : 0;
     $('raceTitle').textContent = !place ? 'Online race' : results[place - 1].time === null ? 'Not finished' : results.length === 1 ? 'Finished' : place === 1 ? 'You won' : `You came ${ordinal(place)}`;
-    const leading = riders.find((r) => r.id === leader)?.name;
-    this._note(
-      state === 'broken' ? 'The connection broke off. Trying again\u2026'
-        : race ? 'Building the mountain\u2026'
-          : phase !== 'lobby' ? 'A race is under way. You\u2019ll be in the next one.'
-            : !mine ? `${leading} starts the race.`
-              : others ? 'Everyone here takes part. Start when you\u2019re ready.' : 'Nobody else is here yet.',
-      state === 'broken',
-    );
+    this._say();
     $('finishers').hidden = !results;
     if (results) $('finishers').replaceChildren(...results.map((r, i) => row(r.color, r.time === null ? r.name : `${i + 1}. ${r.name}`, r.time === null ? 'didn\u2019t finish' : clockText(r.time), r.id === this.id ? 'me' : '')));
-    $('riders').replaceChildren(...riders.map((r) => row(r.color, r.name, [r.id === this.id ? `you${this.link.delay ? `, ${Math.ceil(this.link.delay)} ms to the server and back` : ''}` : '', r.here ? '' : 'connection lost'].filter(Boolean).join(', '))));
+    $('riders').replaceChildren(...riders.map((r) => row(r.color, r.name, [r.id === this.id ? `you${this.link.delay ? `, ${Math.ceil(this.link.delay)} ms` : ''}` : '', !r.here ? 'connection lost' : !waiting ? '' : r.ready ? 'ready' : 'not ready'].filter(Boolean).join(', '))));
 
     $('invite').hidden = !hosting;
     if (hosting) {
@@ -261,13 +278,14 @@ export class Online {
       this._update('links', links.join(' '), () => $('links').replaceChildren(...links.map(copyable)));
     }
     $('length').value = length;
-    $('length').disabled = $('startRace').disabled = !mine || phase !== 'lobby' || race !== null || state !== 'open';
-    $('startRace').hidden = !mine;
-    $('startRace').textContent = !others ? 'Ride it alone' : results ? 'Race again' : 'Start race';
+    $('length').disabled = $('ready').disabled = $('alone').disabled = !waiting || race !== null || state !== 'open';
+    $('ready').textContent = ready ? 'Unready' : 'Ready';
+    $('ready').classList.toggle('quiet', ready === true);
+    $('alone').hidden = others;
   }
 
   _note(text, problem) {
-    $('raceNote').textContent = text;
+    if ($('raceNote').textContent !== text) $('raceNote').textContent = text;
     $('raceNote').classList.toggle('problem', problem);
   }
 }

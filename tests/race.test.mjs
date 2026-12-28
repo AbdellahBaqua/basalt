@@ -19,6 +19,7 @@ async function setup(...names) {
     for (let i = 0; i < seconds * 60; i++) {
       if (what()) return;
       world.t += DT * 1000;
+      server.room.tick();
       for (const f of friends) f.step(DT);
       each?.();
       // Messages travel between the steps.
@@ -40,8 +41,8 @@ test('two riders race down the same mountain to the finish', async () => {
     assert.deepEqual(b.room.riders.map((r) => r.name), ['Ana', 'Ben']);
     a.link.send({ t: 'length', value: 'short' });
     await until(() => b.room.length === 'short', 2);
-    a.link.send({ t: 'start' });
-    await until(() => a.race?.at && b.race?.at, 5);
+    for (const f of [a, b]) f.ready();
+    await until(() => a.race?.at && b.race?.at, 10);
     assert.equal(a.race.at, b.race.at);
     for (const x of [-300, 10, 700]) assert.equal(a.race.game.terrain.heightAt(x, x / 3), b.race.game.terrain.heightAt(x, x / 3));
     const [p, q] = [a, b].map((f) => f.race.game.hero.entity.position), gap = Math.hypot(p.x - q.x, p.z - q.z);
@@ -71,8 +72,8 @@ test('two riders race down the same mountain to the finish', async () => {
 test('a rider whose connection breaks comes back into the same race', async () => {
   const { server, until, friends: [a, b], stop } = await setup('Ana', 'Ben');
   try {
-    a.link.send({ t: 'start' });
-    await until(() => a.race?.at && b.race?.at, 5);
+    for (const f of [a, b]) f.ready();
+    await until(() => a.race?.at && b.race?.at, 10);
     await until(() => b.race.far > 40, 40);
     const { id } = b, seen = [];
     b.link.onState = (s) => seen.push(s);

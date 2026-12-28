@@ -3,6 +3,8 @@
 export const MAX_RIDERS = 8;
 /** Meters down the mountain from the start to the finish. */
 export const LENGTHS = { short: 1000, medium: 2000, long: 4000 };
+/** Milliseconds from the moment everyone in the lobby is ready until the race begins. */
+export const STARTING = 5000;
 /** Milliseconds from the moment everyone's land is ready to the start. */
 export const COUNTDOWN = 4000;
 /** How often a rider tells the others where they are, per second. */

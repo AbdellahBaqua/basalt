@@ -1,11 +1,12 @@
 // The race room: who is here, and the race from the start to the results. Every rider's own computer works out their ride;
 // the room picks the mountain, says when to go, passes on where everyone is, and keeps the times.
 import { randomBytes } from 'node:crypto';
-import { COLORS, COUNTDOWN, LENGTHS, MAX_RIDERS, REPORT_LENGTH, byPlace, laneOf, tidyName } from '../examples/tallgrass/race/rules.js';
+import { COLORS, COUNTDOWN, LENGTHS, MAX_RIDERS, REPORT_LENGTH, STARTING, byPlace, laneOf, tidyName } from '../examples/tallgrass/race/rules.js';
 
 /** Milliseconds. */
 const LIMITS = {
   join: 10_000, // From connecting to giving a name.
+  others: 30_000, // For the rest to get ready, once two riders are. A forgotten browser tab must not hold up everyone.
   load: 25_000, // For everyone to build the land.
   away: 15_000, // For a lost connection to come back.
   rest: 60_000, // For the others, once the first one is through.
@@ -22,6 +23,8 @@ export class Room {
   race = null;
   /** The last race's riders in the order of their places. */
   results = null;
+  /** When the next race begins, or null while riders have to get ready first. */
+  startAt = null;
   /**
    * How the server can be reached: `{ mode, links, note }`. Only shown to riders on the server's own computer, unless the
    * mode is 'hosted': then it stands somewhere in the internet, and every rider has the address already.
@@ -36,11 +39,8 @@ export class Room {
     this._races = 0;
   }
 
-  /** The rider who sets up the race: one on the server's own computer if there is one, or else whoever came first. */
-  get leader() {
-    const here = [...this.riders.values()].filter((r) => r.link);
-    return here.find((r) => r.local) ?? here[0] ?? null;
-  }
+  /** The riders whose connection stands. */
+  get here() { return [...this.riders.values()].filter((r) => r.link); }
 
   /** Takes in a new connection. `link` needs `send(text, options)` and `close(code, reason)`, and gets `onMessage` and `onClose`. */
   connect(link, { local = false } = {}) {
@@ -60,6 +60,7 @@ export class Room {
 
   /** To be called a few times a second. */
   tick() {
+    if (this.startAt !== null && this.now() >= this.startAt) this._start();
     const now = this.now(), { race } = this;
     for (const g of [...this._waiting]) if (now - g.since > LIMITS.join) g.link.close(4000, 'No name given');
     for (const r of [...this.riders.values()]) {
@@ -93,11 +94,18 @@ export class Room {
   }
 
   _from(rider, m) {
-    const { race } = this, entry = race?.entries.get(rider.id), leading = this.leader === rider;
-    if (m.t === 'length' && leading && this.phase === 'lobby' && Object.hasOwn(LENGTHS, m.value)) {
-      this.length = m.value;
+    const { race } = this, entry = race?.entries.get(rider.id), lobby = this.phase === 'lobby';
+    if (m.t === 'ready' && lobby) {
+      rider.ready = m.on === true;
       this._tellRoom();
-    } else if (m.t === 'start' && leading && this.phase === 'lobby') {
+    } else if (m.t === 'length' && lobby && Object.hasOwn(LENGTHS, m.value) && m.value !== this.length) {
+      this.length = m.value;
+      // Nobody has agreed to this one yet.
+      for (const r of this.riders.values()) r.ready = false;
+      this._tellRoom();
+    } else if (m.t === 'start' && lobby && this.riders.size === 1) {
+      // Alone there is nobody to wait for.
+      rider.ready = true;
       this._start();
     } else if (!entry || entry.out || m.race !== race.number) {
       // Everything below is about the race under way, and this isn't.
@@ -139,7 +147,7 @@ export class Room {
       const riders = [...this.riders.values()], taken = (what, value) => riders.some((r) => r[what] === value), plain = tidyName(name);
       let free = plain;
       for (let n = 2; taken('name', free); n++) free = `${[...plain].slice(0, 14).join('')} ${n}`;
-      rider = { id: ++this._count, key: randomBytes(12).toString('hex'), name: free, color: COLORS.find((c) => !taken('color', c)), link, local, lostAt: 0 };
+      rider = { id: ++this._count, key: randomBytes(12).toString('hex'), name: free, color: COLORS.find((c) => !taken('color', c)), link, local, ready: false, lostAt: 0 };
       this.riders.set(rider.id, rider);
     }
     guest.rider = rider;
@@ -163,8 +171,19 @@ export class Room {
 
   // ---- The race ----
 
+  /** Decides when to begin: soon if everyone is ready, later if two or more are, and not at all otherwise. */
+  _weigh() {
+    const { here } = this, ready = here.filter((r) => r.ready).length;
+    const state = this.phase === 'lobby' && ready > 1 ? here.map((r) => `${r.id} ${r.ready}`).join() : '';
+    // The clock starts again only when someone came, went, or changed their mind.
+    if (state === this._state) return;
+    this._state = state;
+    this.startAt = state ? this.now() + (ready === here.length ? STARTING : LIMITS.others) : null;
+  }
+
   _start() {
-    const here = [...this.riders.values()].filter((r) => r.link);
+    const here = this.here.filter((r) => r.ready);
+    for (const r of this.riders.values()) r.ready = false;
     this.phase = 'loading';
     this.results = null;
     this.race = {
@@ -201,9 +220,10 @@ export class Room {
   // ---- Messages to the riders. Each says how things are, not what changed, so one that got lost does no harm. ----
 
   _tellRoom() {
-    const { phase, length, results, hosting } = this, leader = this.leader?.id ?? null;
-    const riders = [...this.riders.values()].map(({ id, name, color, link }) => ({ id, name, color, here: link !== null }));
-    const all = JSON.stringify({ t: 'room', phase, length, results, leader, riders }), local = JSON.stringify({ t: 'room', phase, length, results, leader, riders, hosting });
+    this._weigh();
+    const { phase, length, results, hosting, startAt } = this, startIn = startAt === null ? null : Math.max(0, Math.round(startAt - this.now()));
+    const riders = [...this.riders.values()].map(({ id, name, color, link, ready }) => ({ id, name, color, here: link !== null, ready }));
+    const room = { t: 'room', phase, length, results, startIn, riders }, all = JSON.stringify(room), local = JSON.stringify({ ...room, hosting });
     for (const r of this.riders.values()) r.link?.send(r.local || hosting.mode === 'hosted' ? local : all);
   }
 

@@ -7,6 +7,8 @@ import { FLAGS, REPORTS, WEAPONS } from './rules.js';
 const KEYS = Object.keys(TRICKS);
 /** How far ahead of the last report a rider may be moved on by guessing, in seconds. */
 const GUESS = 0.3;
+/** Riders this close to the player, in meters, are shown where they are by now. From twice as far on, a moment ago. */
+const CLOSE = 20;
 /** How many of the last reports tell how late they usually are: 3 seconds of them. */
 const RECENT = 3 * REPORTS;
 
@@ -32,9 +34,16 @@ export class Rival extends Component {
   /** Returns the milliseconds since the start. */
   clock = null;
   color = '#c2492c';
+  /** The player on this computer, as an entity. Riders can touch, so close to each other both have to see the same. */
+  watcher = null;
 
+  /** Where the rider is shown. */
   position = new Vec3();
   far = 0;
+
+  /** Where they were a moment ago, by the reports, and at which time that was worked out. */
+  _at = new Vec3();
+  _stamp = 0;
 
   _reports = [];
   _lates = [];
@@ -61,15 +70,25 @@ export class Rival extends Component {
 
   onDetach() { this.body.destroy(); }
 
-  /** Riders go right through each other. Hidden for that moment, nobody sees one from the inside. */
+  /** Someone who is too close is hidden, so that nobody sees a rider from the inside. */
   set hidden(on) { this.body.active = this.hero.gliding = !on; }
 
-  /** Where the rider probably is by now, while they are shown a moment ago. */
-  now(out) { return out.copy(this.position).addScaled(this.hero.body.velocity, Math.min(this._behind, 300) / 1000); }
+  /** Where the rider probably is by now, while the reports are from a moment ago. */
+  now(out) {
+    const since = this.clock() - this._stamp;
+    return out.copy(this._at).addScaled(this.hero.body.velocity, (Math.min(this._behind, 300) + (since > 0 ? Math.min(since, 100) : 0)) / 1000);
+  }
+
+  /** False once nothing was heard from the rider for a while. */
+  get solid() {
+    const last = this._reports.at(-1);
+    return !last || this.clock() - last[0] < 1500;
+  }
 
   /** Puts the rider somewhere until the first report comes in. */
   place(position, yaw) {
     this.position.copy(position);
+    this._at.copy(position);
     this.hero.yaw = this.eyes.yaw = yaw;
   }
 
@@ -96,10 +115,11 @@ export class Rival extends Component {
     this._drift = damp(this._drift, clamp(apart * 1.5, -120, 120), 5, dt);
     this._behind += Math.abs(apart) > 500 ? apart : this._drift * dt;
     const reports = this._reports, t = this.clock() - this._behind;
+    this._stamp = this.clock();
     if (!reports.length) return;
     let i = reports.length - 1;
     while (i > 0 && reports[i][0] > t) i--;
-    const a = reports[i], b = reports[i + 1], { hero, eyes, tricks, position } = this, v = hero.body.velocity, off = this._off;
+    const a = reports[i], b = reports[i + 1], { hero, eyes, tricks, _at: position } = this, v = hero.body.velocity, off = this._off;
     const known = b && t >= a[0], expected = was.copy(position).addScaled(v, dt);
     if (known) {
       const span = (b[0] - a[0]) / 1000, k = (t - a[0]) / (b[0] - a[0]);
@@ -126,7 +146,14 @@ export class Rival extends Component {
     this._guess = known ? null : a;
     position.add(off);
     // Whatever was guessed, nobody rides underground.
-    position.y = Math.max(position.y, this.scene.terrain.heightAt(position.x, position.z) + 0.85);
+    const above = (p) => { p.y = Math.max(p.y, this.scene.terrain.heightAt(p.x, p.z) + 0.85); };
+    above(position);
+    this.position.copy(position);
+    const near = this.watcher ? clamp(2 - position.distanceTo(this.watcher.position) / CLOSE, 0, 1) : 0;
+    if (near > 0) {
+      this.position.addScaled(v, (near * Math.min(this._behind, 300)) / 1000);
+      above(this.position);
+    }
     eyes.yaw = hero.yaw;
     hero.grounded = (a[9] & FLAGS.grounded) !== 0;
     tricks._air = hero.grounded ? null : AIR;

@@ -47,6 +47,14 @@ Play Tallgrass in a normal browser window. Previews built into other programs of
 
 **Mountain.** The field drops 25 m for every 100 m in one direction, forever, and every run has a new direction, new hills and new ramps. Hit a ramp at speed and it throws you into the air. The other way is a walk uphill. `buildGame({ seed })` in `examples/tallgrass/game.js` brings back the same land each time.
 
+**Ponds.** Riding through one takes half of your speed: 200 km/h become 100. They measure about 7.5 m from the middle to the shore, each has a shape of its own, and they lie in new places on every mountain. Go around them, or jump over.
+
+**Sky platforms.** Three of them hang in the air behind every ramp: green, yellow and pink. Press Space right at the lip to reach the first one. Each adds 30 km/h and throws you just far enough for the next, but only in the direction you look, so look at the next one when you touch one. Miss it and you fall.
+
+**Trees and rocks.** All of them are solid, treetops included. Riding straight into one stops you; brushing past one costs a little speed.
+
+**Top speed.** 250 km/h, for everyone.
+
 **Day, night and rain.** A day takes 12 minutes, about 4 of them dark, and a game starts in the late afternoon. Showers come every few minutes. They change what you see and hear, not how the game plays. `DAY_LENGTH` and the colors are at the top of `examples/tallgrass/skies.js`.
 
 **Shop.** Strawmen drop 5 coins, big ones 15, and each trick landed earns 1. The brands are made up. They change how a cigarette looks, smokes and burns, and nothing else. Edit `BRANDS` in `examples/tallgrass/shop.js` to add your own.
@@ -79,9 +87,9 @@ It runs in Frankfurt; `region` in `render.yaml` changes that, and the closer it 
 2. Send the address under "Invite a friend". Your friend opens it, types a name and joins.
 3. Choose the length and press Ready. The race starts 5 seconds after everyone is ready, and Unready stops the countdown. Another length needs a new Ready from everyone. If two or more are ready and someone else isn't, the race starts without them after 30 seconds.
 
-Everyone starts side by side on the same mountain, which is new for every race, and the first one through the gate wins. The finish goes right across the mountain, so any way down counts. Gliding and tricks work as usual; strawmen and stalls stay away. Riders go through each other. Up to 8 can take part, and whoever comes in the middle of a race joins the next one. A connection that breaks off has 15 seconds to come back. A race ends when everyone is through, or a minute or more after the first.
+Everyone starts side by side on the same mountain, which is new for every race, and the first one through the gate wins. The finish goes right across the mountain, so any way down counts. Gliding and tricks work as usual; strawmen and stalls stay away. Riders are solid and push each other away. Up to 8 can take part, and whoever comes in the middle of a race joins the next one. A connection that breaks off has 15 seconds to come back. A race ends when everyone is through, or a minute or more after the first.
 
-**Lag.** Your own ride never waits for the network. The others are shown where they were about a tenth of a second ago, plus the time that messages take. The list of riders shows how long yours need to the server and back: under 100 ms is good, and over 300 ms the others will lag.
+**Lag.** Your own ride never waits for the network. The others are shown where they were about a tenth of a second ago, plus the time that messages take. Within 20 m they are shown where they should be by now, so that two riders who touch both notice it. The list of riders shows how long yours need to the server and back: under 100 ms is good, and over 300 ms the others will lag.
 
 **The link.** `npm run online` gets it from [localhost.run](https://localhost.run), a free service that needs no account and nothing installed besides `ssh`, which is part of Windows, macOS and most Linux systems. The game's traffic goes through that service, and it is slow: with 20 messages a second, each took several seconds. The link is new every time and can change while you play; the page shows the current one. It stops working when you press Ctrl+C.
 
@@ -91,7 +99,7 @@ Everyone starts side by side on the same mountain, which is new for every race, 
 | --- | --- | --- | --- |
 | Sword | Everyone has it | Left mouse button, reaches riders in front and beside you | 0.45 s |
 | Sniper | Blue lights on the course | 2 shots. Hold the right mouse button to aim; you glide straight on meanwhile | 0.16 s |
-| Bazooka | Orange lights on the course | 1 rocket, which follows the rider you look at | 0.35 s |
+| Bazooka | Orange lights on the course | 1 rocket, which follows the rider you look at, up to 1 km away | 0.35 s |
 
 The right mouse button raises the sword. A ring closes in on the middle of the view when something is coming, and turns bright when it is time to parry. That only works with the sword in hand: Q or the mouse wheel swaps weapons. A new weapon takes the place of the last one, and lies on the course again 8 seconds after someone took it.
 
@@ -118,6 +126,8 @@ npm run train -- --name first
 ```
 
 There is nothing to install and no graphics card involved: it trains on the processor, with all threads but one. Ctrl+C stops it and keeps what it has learned.
+
+Agents ride on the bare mountain: without ponds, sky platforms and the speed limit, and with fewer trees and rocks than people get. Those came later, and agents that were trained before them wouldn't know what to do.
 
 | Option | Does |
 | --- | --- |

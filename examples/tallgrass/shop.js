@@ -68,7 +68,7 @@ export class Kiosks extends Component {
     // The most level of a few places, away from the borders of the square.
     for (let i = 0; i < 12; i++) {
       const x = (ix + random.range(0.15, 0.85)) * CELL, z = (iz + random.range(0.15, 0.85)) * CELL, y = terrain.normalAt(x, z).y;
-      if (y > level && terrain.rampAt(x, z) === 0) { level = y; best = { x, z }; }
+      if (y > level && terrain.rampAt(x, z) === 0 && terrain.shoreAt(x, z) > 6) { level = y; best = { x, z }; }
     }
     return { ...best, yaw: random.range(0, Math.PI * 2) };
   }

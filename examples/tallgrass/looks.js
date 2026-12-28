@@ -213,6 +213,42 @@ function flowerPatch() {
 export const flowerLevels = [{ geometry: flowerPatch(), material: flower, near: 0, far: 60 }];
 export const flowerColors = [[0.85, 0.83, 0.74], [0.72, 0.09, 0.05], [0.8, 0.55, 0.05], [0.3, 0.2, 0.62]];
 
+// ---- Ponds ----
+
+/** The first texture coordinate runs from 0 in the middle to 1 at the shore. */
+export const water = new Material({
+  transparent: true, doubleSided: true, roughness: 0.07,
+  surface: `
+    float dist = length(s.world - uCamera.xyz), e = 0.15;
+    vec3 p = vec3(s.world.xz * 1.5, uTime * 0.7);
+    float n = noise(p);
+    vec2 slope = vec2(noise(p + vec3(e, 0.0, 0.0)) - n, noise(p + vec3(0.0, e, 0.0)) - n) / e;
+    slope *= 0.08 * (1.0 - smoothstep(50.0, 200.0, dist));
+    s.normal = vec3(-slope.x, 1.0, -slope.y);
+    // Dark in the middle, muddy in the shallows, and a thin bright line along the shore.
+    float shallow = smoothstep(0.5, 1.0, s.uv.x);
+    s.albedo = mix(vec3(0.012, 0.034, 0.034), vec3(0.075, 0.075, 0.035), shallow);
+    s.albedo = mix(s.albedo, vec3(0.5), 0.4 * smoothstep(0.93, 1.0, s.uv.x + 0.08 * (n - 0.5)));
+    s.alpha = mix(0.94, 0.65, shallow);`,
+});
+
+// ---- Platforms in the sky ----
+
+/** Meters. Forward is -Z, and the top is at height 0. */
+export const PAD = { width: 6, length: 9 };
+export const padShape = placed(Geometry.roundedBox([PAD.width, 0.3, PAD.length], 0.1, 2), [0, -0.15, 0]);
+/** Green, yellow and pink: the first, the second and the third behind a ramp. */
+export const padColors = [[0.12, 1, 0.4, 1], [1, 0.75, 0.08, 1], [1, 0.2, 0.6, 1]];
+/** A dark slab with a glowing edge, and arrows that run forward along it. */
+export const padGlow = new Material({
+  matte: true,
+  surface: `
+    float edge = max(abs(s.local.x) / ${(PAD.width / 2).toFixed(2)}, abs(s.local.z) / ${(PAD.length / 2).toFixed(2)});
+    float arrow = step(0.55, fract((s.local.z - abs(s.local.x)) * 0.4 + uTime * 1.5)) * step(abs(s.local.x), 2.1) * step(edge, 0.84);
+    s.emissive = s.albedo * (0.2 + 2.4 * smoothstep(0.88, 0.95, edge) + 1.3 * arrow);
+    s.albedo *= 0.15;`,
+});
+
 // ---- Rocks and trees ----
 
 export const rock = new Material({

@@ -3,6 +3,10 @@ import { LAYER } from './land.js';
 
 const HEIGHT = 1.8;
 const EYE = 0.72;
+/** Meters in which water takes half of a rider's speed. */
+const WADE = 6;
+/** Meters between the middles of two riders who touch. */
+const ELBOWS = 1;
 
 /**
  * The player's body. It walks like any character, and while `glide` is held it stops walking altogether and slides:
@@ -37,8 +41,24 @@ export class Hero extends CharacterController {
   /** Sideways pull while turning on a glide, in m/s²; the camera leans with it. */
   carve = 0;
 
+  /** The highest speed over the ground, in m/s. */
+  limit = Infinity;
+  /** `(x, z, visit)`: calls `visit(x, z, radius, bottom, top)` for everything solid around a place. */
+  obstacles = null;
+  /** `(visit)`: calls `visit(position, velocity)` for every other rider. */
+  riders = null;
+  /** Called with the speed at which the player ran into something, or someone. */
+  onCrash = null;
+  /** In a pond right now. */
+  wading = false;
+  /** Called with the speed on the way into a pond. */
+  onSplash = null;
+
   _before = new Vec3();
   _safe = 0;
+  /** Seconds since the last pond, and the speed that it left. */
+  _dry = Infinity;
+  _left = 0;
 
   onAttach() {
     this.entity.add(new RigidBody({
@@ -86,7 +106,77 @@ export class Hero extends CharacterController {
       const impact = -this._before.dot(this.scene.terrain.normalAt(this.body.position.x, this.body.position.z, normal));
       if (impact > 2.5) this.onLand?.(impact);
     }
+    this._wade(dt);
+    if (this.obstacles) this._meet(dt);
+    if (this.riders) this._bump();
+    const over = this.speedOverGround / this.limit;
+    if (over > 1) {
+      v.x /= over;
+      v.z /= over;
+      if (this.grounded) v.y /= over;
+    }
     this._before.copy(v);
+  }
+
+  /** A pond takes half of the speed, whatever it was, and no more than that however long the way through it is. */
+  _wade(dt) {
+    const p = this.body.position, v = this.body.velocity;
+    if (p.y - HEIGHT / 2 >= this.scene.terrain.waterAt(p.x, p.z) + 0.2) {
+      this.wading = false;
+      this._dry += dt;
+      return;
+    }
+    const speed = v.length();
+    if (!this.wading) this.onSplash?.(speed);
+    // Skipping over the water like a stone is still one pond.
+    if (this._dry > 0.5) this._left = speed / 2;
+    this.wading = true;
+    this._dry = 0;
+    if (speed > this._left) v.scale(Math.max(Math.exp((-Math.LN2 / WADE) * speed * dt), this._left / speed));
+  }
+
+  /** Stops a fast rider at trees and rocks. In one step they would be past a trunk before the physics notice it. */
+  _meet(dt) {
+    const p = this.body.position, v = this.body.velocity, feet = p.y - HEIGHT / 2, speed = this.speedOverGround;
+    if (speed < 9) return;
+    const mx = v.x * dt, mz = v.z * dt, a = mx * mx + mz * mz;
+    let first = 1, nx = 0, nz = 0;
+    this.obstacles(p.x, p.z, (x, z, radius, bottom, top) => {
+      // Low rocks are left to the physics: they throw a rider up instead of stopping them.
+      if (feet > top - 0.6 || feet + 1.5 < bottom) return;
+      const dx = p.x - x, dz = p.z - z, reach = radius + this.radius, b = dx * mx + dz * mz, c = dx * dx + dz * dz - reach * reach;
+      if (b >= 0 || b * b < a * c) return;
+      const t = c <= 0 ? 0 : (-b - Math.sqrt(b * b - a * c)) / a;
+      if (t >= first) return;
+      first = t;
+      nx = dx + mx * t;
+      nz = dz + mz * t;
+    });
+    const length = Math.hypot(nx, nz);
+    if (first === 1 || length < 1e-6) return;
+    nx /= length;
+    nz /= length;
+    // What went straight at it is gone, but for a small bounce. The rest slides past.
+    const into = -(v.x * nx + v.z * nz);
+    v.x += nx * into * 1.2;
+    v.z += nz * into * 1.2;
+    if (this.grounded) v.y *= this.speedOverGround / speed;
+    if (into > 4) this.onCrash?.(into);
+  }
+
+  /** Riders push each other away. Each computer does this for its own rider, so it is half of the push. */
+  _bump() {
+    const p = this.body.position, v = this.body.velocity;
+    this.riders((q, w) => {
+      const dx = p.x - q.x, dz = p.z - q.z, far = Math.hypot(dx, dz);
+      if (far > ELBOWS || far < 1e-3 || Math.abs(p.y - q.y) > 1.7) return;
+      const nx = dx / far, nz = dz / far, closing = (w.x - v.x) * nx + (w.z - v.z) * nz;
+      const push = ((ELBOWS - far) * 4 + Math.max(closing, 0) * 0.5 + closing) / 2;
+      if (push <= 0) return;
+      v.x += nx * push;
+      v.z += nz * push;
+      if (closing > 2) this.onCrash?.(closing);
+    });
   }
 
   _slide(dt) {

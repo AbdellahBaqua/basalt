@@ -109,6 +109,7 @@ function newGame({ next = false, race = null } = {}) {
     announce(names.join(' + '), `+${kmh(gain)} km/h`);
   };
   tricks.onBail = () => announce('Bailed', '', true);
+  game.skyway.onThrow = (n, gain) => announce(`Sky ${n} of 3`, `+${kmh(gain)} km/h`);
   engine.setScene(scene);
 }
 
@@ -341,6 +342,11 @@ function onFrame(dt) {
     // In a race: what else is at hand.
     const other = mode === 'race' ? hands.slots.find((w) => w && w !== hands.holding) : null;
     update('spare', other ?? '', (w) => { $('spare').hidden = !w; $('spareName').textContent = WEAPON[w] ?? ''; });
+    if (hero.wading && hero.gliding) hint('pond', 'A pond takes half of your speed. Go around it, or jump over.', 5);
+    // Not worth covering another hint for.
+    else if (hero.gliding && speed > 14 && game.skyway.nearest < 45 && !$('toast').classList.contains('on')) {
+      hint('sky', 'Jump right at the lip of a ramp to reach the platforms in the sky. Each one throws you where you look, so look at the next.', 8);
+    }
   }
   if (state === 'playing' && mode === 'solo') {
     topSpeed = Math.max(topSpeed, speed);

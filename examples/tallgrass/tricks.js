@@ -13,8 +13,8 @@ export const TRICKS = {
   treflip: { name: '360 flip', time: 0.6, turns: [0, 1, 1], speed: 4 },
 };
 const SPIN = { name: '360 spin', speed: 5 };
-/** Tricks can't push a glide past this, in m/s. */
-export const TOP_SPEED = 38;
+/** Nobody gets faster than this over the ground, in m/s: 250 km/h. */
+export const TOP_SPEED = 250 / 3.6;
 /** Landing with this much of a trick done still counts. */
 const NEARLY = 0.78;
 
@@ -35,6 +35,8 @@ export class Tricks extends Component {
 
   /** Whether the board comes up in front in the air, where a first-person view can see it. */
   close = true;
+  /** Tricks can't push a glide past this, in m/s. Agents have learned with this one; people get TOP_SPEED. */
+  top = 38;
 
   /** The trick being done: `{ key, t }`. */
   trick = null;
@@ -92,7 +94,7 @@ export class Tricks extends Component {
       const v = hero.body.velocity, speed = hero.grounded ? v.length() : hero.speedOverGround, push = Math.min(this._boost, 24 * dt);
       this._boost -= push;
       if (speed > 0.5) {
-        const k = (speed + push) / speed;
+        const k = Math.min(speed + push, Math.max(speed, hero.limit)) / speed;
         v.set(v.x * k, hero.grounded ? v.y * k : v.y, v.z * k);
       }
     }
@@ -132,7 +134,7 @@ export class Tricks extends Component {
       seen.add(t);
     }
     // Different tricks in one jump are worth more together.
-    gain = clamp(gain * (1 + 0.25 * (seen.size - 1)), 0, Math.max(0, TOP_SPEED - this.hero.speedOverGround));
+    gain = clamp(gain * (1 + 0.25 * (seen.size - 1)), 0, Math.max(0, this.top - this.hero.speedOverGround));
     this._boost += gain;
     this.landed += done.length;
     this.best = Math.max(this.best, done.length);

@@ -2,7 +2,7 @@
 // It shows nothing itself. This side decides whom its own attacks hit, and whether the sword was up in time for the others'.
 import { Vec3, clamp } from '../../../src/index.js';
 import { LAYER } from '../land.js';
-import { PARRY, SAFE } from './rules.js';
+import { LOCK, PARRY, SAFE } from './rules.js';
 
 /** Meters: how close to a weapon a rider has to come, how far a sword reaches, and how far a sniper. */
 const GRAB = 2.4, BLADE = 3.3, RANGE = 700;
@@ -110,12 +110,13 @@ export class Battle {
     return true;
   }
 
-  /** Whom a rocket would follow: someone near, and near the middle of the view. */
+  /** Whom a rocket would follow: someone near, and near the middle of the view. Null if nobody is within its reach. */
   target(aim) {
     const p = this.game.hero.entity.position, flat = Math.hypot(aim.x, aim.z) || 1;
     let best = null, least = Infinity;
     for (const e of this.others) {
       const q = this.placeOf(e.id), x = q.x - p.x, z = q.z - p.z, far = Math.hypot(x, z) || 1;
+      if (far > LOCK) continue;
       const cost = far + 80 * Math.acos(clamp((x * aim.x + z * aim.z) / (far * flat), -1, 1));
       if (cost < least) { least = cost; best = e; }
     }

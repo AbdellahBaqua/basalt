@@ -1,11 +1,12 @@
 // The online race as the player sees it: joining, the lobby, the race itself and the results.
+import { Vec3 } from '../../../src/index.js';
 import { $, el, updater } from '../page.js';
 import { sounds } from '../effects.js';
 import { Battle } from './battle.js';
 import { Link } from './link.js';
 import { Finish, Rival, reportOf } from './rivals.js';
 import { Pickups, Volley } from './weapons.js';
-import { LENGTHS, REPORTS, STARTING, byPlace, clockText, ordinal, progressAt } from './rules.js';
+import { LENGTHS, LOCK, REPORTS, STARTING, byPlace, clockText, ordinal, progressAt } from './rules.js';
 
 const HOSTING = {
   local: () => 'Only this computer can join right now. In the same Wi-Fi, stop the server with Ctrl+C and start it with "npm run host". For a friend elsewhere, put the game online: the README says how.',
@@ -140,7 +141,7 @@ export class Online {
       const game = this.begin(race, mine), { scene, start, terrain } = game, right = { x: -terrain.down.z, z: terrain.down.x };
       for (const e of race.entries) {
         if (e.id === this.id) continue;
-        const rival = new Rival({ color: e.color, clock: () => this.clock }), x = start.x + right.x * e.lane, z = start.z + right.z * e.lane;
+        const rival = new Rival({ color: e.color, clock: () => this.clock, watcher: game.player }), x = start.x + right.x * e.lane, z = start.z + right.z * e.lane;
         scene.create({ name: 'Rival', components: [rival] });
         rival.place({ x, y: terrain.heightAt(x, z) + 0.95, z }, terrain.facing);
         rival.tag = el('div', {}, el('b', {}, e.name), el('span'));
@@ -149,6 +150,14 @@ export class Online {
         race.rivals.set(e.id, rival);
       }
       scene.create({ name: 'Finish', components: [new Finish({ start, length: race.length })] });
+      // Whoever left, or can't be heard any more, is in nobody's way.
+      const by = new Vec3();
+      game.hero.riders = (visit) => {
+        for (const e of race.entries) {
+          const rival = race.rivals.get(e.id);
+          if (rival?.solid && !e.out) visit(rival.now(by), rival.hero.body.velocity);
+        }
+      };
       game.controls.held = true;
       race.game = game;
       this._arm(race);
@@ -170,7 +179,7 @@ export class Online {
     hands.onCut = (struck) => battle.cut(struck);
     hands.onFire = (kind, from, aim) => {
       const fired = battle.fire(kind, from, aim);
-      if (!fired && race.time === null) this.announce('Nobody to follow', '', true);
+      if (!fired && race.time === null) this.announce('Nobody to follow', `within ${LOCK / 1000} km`, true);
       return fired;
     };
     // The one component the battle needs for its picture comes first, so that the shots are drawn where the riders are.
@@ -283,8 +292,8 @@ export class Online {
     this._update('left', race.time !== null ? 'Finished' : `${Math.max(0, Math.ceil((race.length - race.far) / 10) * 10)} m to go`, (t) => { $('raceLeft').textContent = t; });
     for (const rival of race.rivals.values()) {
       const p = rival.position, at = camera.worldToScreen({ x: p.x, y: p.y + 1.35, z: p.z }), away = Math.hypot(p.x - me.x, p.z - me.z), { tag } = rival;
-      rival.hidden = away < 1.3 && Math.abs(p.y - me.y) < 1.5;
-      const seen = at !== null && at.x > -0.1 && at.x < 1.1 && at.y > -0.1 && at.y < 1.1 && away < 900 && away > 1.5;
+      rival.hidden = away < 0.7 && Math.abs(p.y - me.y) < 1.5;
+      const seen = at !== null && at.x > -0.1 && at.x < 1.1 && at.y > -0.1 && at.y < 1.1 && away <= LOCK && away > 1.5;
       tag.hidden = !seen;
       if (!seen) continue;
       tag.style.transform = `translate(${(at.x * innerWidth).toFixed(1)}px, ${(at.y * innerHeight).toFixed(1)}px) translate(-50%, -100%)`;

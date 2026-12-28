@@ -25,6 +25,10 @@ export class Effects extends Component {
       max: 300, life: [0.35, 0.8], speed: [1.5, 5], size: [0.02, 0.055], endSize: 0.7, spread: 0.45, gravity: [0, -10, 0], drag: 1,
       startColor: '#7d9438', endColor: '#5b7024', additive: false, opacity: 1, radius: 0.25,
     });
+    this._drops = make({
+      max: 320, life: [0.4, 1], speed: [2, 8], size: [0.03, 0.1], endSize: 0.6, spread: 0.5, gravity: [0, -11, 0], drag: 0.8,
+      startColor: '#d3e2e4', endColor: '#93b1b6', additive: false, opacity: 0.8, radius: 0.4,
+    });
     this._sparks = make({ max: 120, life: [0.1, 0.35], speed: [2, 9], size: [0.015, 0.035], spread: 0.6, gravity: [0, -9, 0], startColor: '#ffd08a', endColor: '#ff7a2a', intensity: 9 });
     this._glints = make({ max: 120, life: [0.12, 0.4], speed: [2, 8], size: [0.004, 0.011], endSize: 0.3, spread: 0.7, gravity: [0, -9, 0], drag: 1.5, startColor: '#ffe2ae', endColor: '#ff8a3a', intensity: 14 });
     this._flash = make({ max: 40, life: [0.025, 0.05], speed: [1, 5], size: [0.02, 0.06], endSize: 1.4, spread: 0.2, startColor: '#ffd890', endColor: '#ff8a2c', intensity: 3 });
@@ -44,6 +48,7 @@ export class Effects extends Component {
   straw(at, n = 24, direction = UP) { this._burst(this._straw, n, at, direction); this._burst(this._dust, Math.ceil(n / 6), at, direction); }
   dirt(at, direction = UP) { this._burst(this._dust, 6, at, direction); this._burst(this._clippings, 10, at, direction); }
   clippings(at, n, direction) { this._burst(this._clippings, n, at, direction); }
+  splash(at, n, direction) { this._burst(this._drops, n, at, direction); }
   sparks(at, direction, n = 14) { this._burst(this._sparks, n, at, direction); }
 
   /** Sparks right in front of the eyes, so they have to be tiny. */
@@ -96,6 +101,15 @@ export const sounds = {
     a?.noise({ frequency: 700, to: 2600, filter: 'bandpass', q: 0.7, duration: 0.5, attack: 0.12, volume: 0.24 });
   },
   bail: (a) => { a?.noise({ frequency: 1200, to: 200, duration: 0.4, volume: 0.5 }); a?.noise({ frequency: 900, filter: 'bandpass', q: 5, duration: 0.07, delay: 0.16, volume: 0.45 }); a?.noise({ frequency: 700, filter: 'bandpass', q: 5, duration: 0.07, delay: 0.34, volume: 0.3 }); },
+  splash: (a, hard) => {
+    a?.noise({ frequency: 1500, to: 260, duration: 0.5, attack: 0.01, volume: 0.2 + 0.6 * hard, q: 0.5 });
+    a?.noise({ frequency: 3600, to: 1400, filter: 'bandpass', q: 0.8, duration: 0.8, attack: 0.05, delay: 0.05, volume: 0.1 + 0.22 * hard });
+  },
+  // One of the platforms in the sky. Each is higher than the one before.
+  sky: (a, n) => {
+    for (const [i, f] of [392, 587].entries()) a?.tone({ type: 'triangle', frequency: f * 1.26 ** (n - 1), duration: 0.3, delay: i * 0.05, volume: 0.17 });
+    a?.noise({ frequency: 500, to: 3200, filter: 'bandpass', q: 0.8, duration: 0.6, attack: 0.06, volume: 0.32 });
+  },
   // A crack that rolls down the mountain.
   snipe: (a, position) => {
     a?.noise({ frequency: 7000, to: 300, duration: 0.42, volume: 0.8, q: 0.4, position });

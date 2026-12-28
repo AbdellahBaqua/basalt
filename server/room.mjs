@@ -2,7 +2,7 @@
 // the room picks the mountain, says when to go, passes on where everyone is, and keeps the times.
 import { randomBytes } from 'node:crypto';
 import {
-  COLORS, COUNTDOWN, LENGTHS, MAX_RIDERS, PAUSE, REPORT_LENGTH, RETURN, SHOTS, STARTING, WEAPONS, byPlace, flightOf, laneOf, pickupsOf, tidyName,
+  COLORS, COUNTDOWN, LENGTHS, LOCK, MAX_RIDERS, PAUSE, REPORT_LENGTH, RETURN, SHOTS, STARTING, WEAPONS, byPlace, flightOf, laneOf, pickupsOf, tidyName,
 } from '../examples/tallgrass/race/rules.js';
 
 /** Milliseconds. */
@@ -16,7 +16,7 @@ const LIMITS = {
   answer: 3000, // For a rider to say how an attack ended, once it has landed.
 };
 /** Meters. Generous, because everyone is a little further on than their last report says. */
-const REACH = { take: 45, sword: 12 };
+const REACH = { take: 45, sword: 12, bazooka: LOCK + 60 };
 /** Messages a connection may send per second, and how many it may save up. */
 const RATE = { each: 60, most: 180 };
 
@@ -262,7 +262,7 @@ export class Room {
     if (kind === 'sword') {
       if (meters > REACH.sword) return;
     } else {
-      if (entry.item?.kind !== kind || now < entry.next) return;
+      if (entry.item?.kind !== kind || now < entry.next || (kind === 'bazooka' && meters > REACH.bazooka)) return;
       // A little less than a rider has to wait, for messages that catch up with each other.
       entry.next = now + PAUSE * 0.8;
       if (--entry.item.shots === 0) entry.item = null;

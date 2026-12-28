@@ -26,6 +26,8 @@ export const FLAGS = { grounded: 1, noBoard: 2, weapon: 4, guard: 16, swing: 32 
 export const WEAPONS = ['sword', 'sniper', 'bazooka'];
 /** How often one that was picked up can be fired. */
 export const SHOTS = { sniper: 2, bazooka: 1 };
+/** A rocket can't follow anyone who is farther away than this, in meters. */
+export const LOCK = 1000;
 /** Milliseconds between two shots of one rider. */
 export const PAUSE = 900;
 /** An attack is parried if the sword went up at most this many seconds before it lands. */

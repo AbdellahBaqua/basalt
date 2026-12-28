@@ -6,7 +6,7 @@ import { Panel, inWords } from './panel.js';
 import { DECISION_TIME } from './pilot.js';
 import { Policy } from './policy.js';
 import { Replay, describe, driveWith } from './replay.js';
-import { Chase, Rider } from './rider.js';
+import { Chase, Rider } from '../examples/tallgrass/rider.js';
 import { complete, pointsAt, pointsFor } from './settings.js';
 
 const $ = (id) => document.getElementById(id);

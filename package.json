@@ -8,6 +8,8 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node tools/serve.mjs",
+    "host": "node tools/serve.mjs --host",
+    "online": "node tools/serve.mjs --online",
     "train": "node training/train.mjs",
     "test": "node tools/test.mjs"
   }

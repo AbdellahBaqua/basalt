@@ -58,20 +58,26 @@ const tmp = new Vec3();
  * Builds a whole new game. It needs no screen: the tests run it as it is. `seed` picks the land and which way it runs down,
  * a new one each time unless it is given. `weather` is the `memory` of another game's skies. `driver` is a component that
  * moves the player instead of the keyboard and mouse. Without `view`, only what the ride depends on is built: the land, the
- * player, the tricks and whatever stands in the way.
+ * player, the tricks and whatever stands in the way. `lane` is for races: the player starts that many meters to the right of
+ * the usual place, looking straight down the mountain, and there are no stalls.
  */
-export function buildGame({ scenery = true, view = true, weather = {}, seed = Math.floor(Math.random() * 2 ** 32), driver = null } = {}) {
-  const terrain = new Terrain(seed), { down } = terrain;
+export function buildGame({ scenery = true, view = true, weather = {}, seed = Math.floor(Math.random() * 2 ** 32), driver = null, lane = null } = {}) {
+  const terrain = new Terrain(seed), { down } = terrain, racing = lane !== null;
   const scene = new Scene({
     gravity: [0, -12, 0], drawn: view,
     environment: { fog: { heightFalloff: 0.004, slope: [-TILT * down.x, -TILT * down.z] }, bloom: { strength: 0.05 }, vignette: 0.28 },
   });
   scene.terrain = terrain;
-  const start = terrain.findStart(), away = firstView(terrain, start);
+  const start = terrain.findStart(), away = racing ? terrain.facing : firstView(terrain, start);
+  const place = start.clone();
+  if (racing) {
+    place.add({ x: -down.z * lane, y: 0, z: down.x * lane });
+    place.y = terrain.heightAt(place.x, place.z);
+  }
   scene.create({ name: 'Ground', components: [createGround(terrain)] });
 
   // The driver comes first, so that what it decides counts in the same step.
-  const player = scene.create({ name: 'Player', position: start.clone().add({ x: 0, y: 0.95, z: 0 }), components: [...(driver ? [driver] : []), new Hero()] });
+  const player = scene.create({ name: 'Player', position: place.clone().add({ x: 0, y: 0.95, z: 0 }), components: [...(driver ? [driver] : []), new Hero()] });
   const hero = player.get(Hero);
   hero.yaw = away;
 
@@ -79,7 +85,7 @@ export function buildGame({ scenery = true, view = true, weather = {}, seed = Ma
   const side = away - 0.5 * (Math.sin(terrain.facing - away) < 0 ? -1 : 1);
   const ahead = { x: -Math.sin(side) * 12, z: -Math.cos(side) * 12 };
   const first = { x: start.x + ahead.x, z: start.z + ahead.z, yaw: Math.atan2(-ahead.x, -ahead.z) };
-  const kiosks = scene.create({ name: 'Kiosks', components: [new Kiosks({ focus: player, first, reach: view ? 2 : 1 })] }).get(Kiosks);
+  const kiosks = racing ? null : scene.create({ name: 'Kiosks', components: [new Kiosks({ focus: player, first, reach: view ? 2 : 1 })] }).get(Kiosks);
   // What is far away only has to be there if someone can see it.
   const landmarks = scene.create({ name: 'Landmarks', components: [new Landmarks({ focus: player, start, kiosks, reach: view ? 8 : 2 })] }).get(Landmarks);
   if (!view) return { scene, terrain, player, hero, tricks: player.add(new Tricks({ hero })), kiosks, landmarks, start };
@@ -92,7 +98,7 @@ export function buildGame({ scenery = true, view = true, weather = {}, seed = Ma
   const camera = new Camera({ fov: 62, near: 0.05, far: 1700 });
   const eyes = new Eyes({ hero, camera }), hands = new Hands({ hero, eyes, effects }), flashlight = new Flashlight();
   eyes.yaw = away;
-  scene.create({ name: 'Camera', position: start.clone().add({ x: 0, y: 1.6, z: 0 }), components: [camera, eyes, hands, flashlight] });
+  scene.create({ name: 'Camera', position: place.clone().add({ x: 0, y: 1.6, z: 0 }), components: [camera, eyes, hands, flashlight] });
   eyes.hands = hands;
 
   const horde = scene.create({ name: 'Horde', components: [new Horde({ hero, eyes, effects })] }).get(Horde);

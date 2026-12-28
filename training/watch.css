@@ -13,6 +13,7 @@
   border-radius: 0.35rem;
   background: rgb(29 33 20 / 0.84);
 }
+#choose a { justify-self: start; color: var(--straw-bright); }
 #choose label { display: grid; grid-template-columns: 4.5rem 1fr; align-items: center; }
 #choose select { min-width: 0; }
 #about { margin: 0.2rem 0 0; color: var(--bone-dim); font-size: 0.97rem; font-variant-numeric: tabular-nums lining-nums; }

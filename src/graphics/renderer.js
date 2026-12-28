@@ -73,6 +73,7 @@ export class Renderer {
     this._skins = new WeakMap();
     this._materials = new WeakMap();
     this._programs = new Map();
+    this._started = null;
     this._frame = 0;
     this._target = null;
 
@@ -144,9 +145,15 @@ export class Renderer {
       environment: createCubeMap(gl, gl.RGBA16F, ENV_SIZE, ENV_LEVELS), irradiance: createCubeMap(gl, gl.RGBA16F, 16, 1),
     }));
     this._baked = null;
+    this._cloudsBaked = false;
     this._bakeSteps = [];
     this._bakeFramebuffer = gl.createFramebuffer();
+  }
 
+  /** The shape of the clouds. It never changes, so once is enough. */
+  _bakeClouds() {
+    const gl = this.gl;
+    this._cloudsBaked = true;
     this._beginBake(this._cloudBake.program);
     this._bakeFaces(this._cloudBake, this._clouds, CLOUD_SIZE, 0);
     this._bind(UNITS.uMap, this._clouds, gl.TEXTURE_CUBE_MAP);
@@ -181,9 +188,10 @@ export class Renderer {
     camera.update(this.canvas.width / this.canvas.height);
 
     const sun = this._findSun(scene);
-    this._updateSky(scene.environment, sun);
     this._setupCascades(camera, sun);
     this._collect(scene, camera, sun);
+    if (this._started !== scene) this._startPrograms(scene);
+    this._updateSky(scene.environment, sun);
     this._writeFrame(scene, camera, sun);
     this._bindShared();
 
@@ -284,6 +292,7 @@ export class Renderer {
    */
   _updateSky(environment, sun) {
     const { sky } = environment, was = this._baked;
+    if (!this._cloudsBaked) this._bakeClouds();
     if (was?.environment !== environment) {
       this._bakeSteps = this._bakeSky(environment, sun);
       while (this._bakeSteps.length) this._bakeSteps.shift()();
@@ -600,15 +609,29 @@ export class Renderer {
     this._bind(UNITS.uShadowMap, this._shadowMap, gl.TEXTURE_2D_ARRAY);
   }
 
-  _drawBatch(batch, extraFlags, lightMatrix) {
-    const gl = this.gl, { geometry, material, skin, flipped } = batch, depth = (extraFlags & FLAG.DEPTH) !== 0;
-    const mesh = this._geometry(geometry);
+  /** The program for a batch. It may still be in the works. */
+  _batchProgram({ geometry, material, skin, receiveShadow }, extraFlags) {
+    const depth = (extraFlags & FLAG.DEPTH) !== 0;
     let flags = extraFlags | this._materialFlags(material);
     if (skin) flags |= FLAG.SKINNED;
     if (geometry.colors) flags |= FLAG.COLORS;
-    if (batch.receiveShadow && !depth) flags |= FLAG.SHADOW;
+    if (receiveShadow && !depth) flags |= FLAG.SHADOW;
     if (depth) flags &= ~(FLAG.NORMAL | FLAG.ORM | FLAG.EMISSIVE | FLAG.MATTE) & (material.alphaTest > 0 ? ~0 : ~FLAG.MAP);
-    const { program, uniforms: u, samplers } = this._program(material, flags);
+    return this._program(material, flags);
+  }
+
+  /** Starts every program that the first picture of a scene needs, so that they are built side by side and not in turn. */
+  _startPrograms(scene) {
+    this._started = scene;
+    for (const batch of [...this._instanced, ...this._opaque.active]) this._batchProgram(batch, 0);
+    for (const batch of this._transparent) this._batchProgram(batch, FLAG.TRANSPARENT);
+    for (const c of this._cascades) for (const batch of [...c.batches.active, ...c.instanced]) this._batchProgram(batch, FLAG.DEPTH);
+  }
+
+  _drawBatch(batch, extraFlags, lightMatrix) {
+    const gl = this.gl, { geometry, material, skin, flipped } = batch, depth = (extraFlags & FLAG.DEPTH) !== 0;
+    const mesh = this._geometry(geometry);
+    const { program, uniforms: u, samplers } = this._batchProgram(batch, extraFlags);
 
     gl.useProgram(program);
     if (lightMatrix) { lightFloats.set(lightMatrix.m); gl.uniformMatrix4fv(u.uLightMatrix, false, lightFloats); }
@@ -884,20 +907,17 @@ export class Renderer {
   _buildProgram(flags, depth, info, surface) {
     let defines = '';
     for (const [bit, name] of Object.entries(DEFINES)) if (flags & Number(bit)) defines += `#define ${name}\n`;
-    const build = (surfaceCode, vertexCode) => {
+    const build = (surfaceCode, vertexCode, instead) => {
       const d = defines + (surfaceCode ? '#define CUSTOM_SURFACE\n' : '') + (vertexCode ? '#define DISPLACED\n' : '');
       const chunks = { uniforms: info.declarations, surface: surfaceCode, vertex: vertexCode };
-      const program = createProgram(this.gl, S.meshVertex(d, chunks), depth ? S.depthFragment(d) : S.litFragment(d, chunks), info.samplers);
-      return { ...program, samplers: info.samplers };
+      return createProgram(this.gl, S.meshVertex(d, chunks), depth ? S.depthFragment(d) : S.litFragment(d, chunks), info.samplers, instead);
     };
-    try {
-      return build(surface, info.vertex);
-    } catch (error) {
-      if (!surface && !info.vertex) throw error;
-      // A typo in custom shader code shouldn't stop the game: report it and draw bright pink instead.
+    if (!surface && !info.vertex) return build('', '');
+    // A typo in custom shader code shouldn't stop the game: report it and draw bright pink instead.
+    return build(surface, info.vertex, (error) => {
       console.error(error.message);
       return build(depth ? '' : 's.albedo = vec3(0.0); s.emissive = vec3(1.0, 0.0, 0.6);', '');
-    }
+    });
   }
 
   _setCustomUniforms(material, u, samplers) {

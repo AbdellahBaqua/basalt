@@ -22,6 +22,14 @@
       <div id="health" role="meter" aria-labelledby="healthLabel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i></div>
     </div>
     <div id="pace">0 km/h</div>
+    <div id="raceBoard">
+      <div id="racePlace"></div>
+      <div id="raceClock"></div>
+      <div id="raceLeft"></div>
+      <ol id="raceOrder"></ol>
+    </div>
+    <div id="tags" aria-hidden="true"></div>
+    <div id="countdown" role="status"></div>
     <div id="weapon">
       <div id="rounds"><span id="left">12</span> <small>/ 12</small></div>
       <div id="name">Pistol</div>
@@ -38,26 +46,35 @@
     <h1 id="heading">Tallgrass</h1>
     <p id="message">Loading…</p>
     <dl id="results" hidden></dl>
+    <nav id="modes" aria-label="Main menu" hidden>
+      <button id="raceMode" type="button"><b>Online race</b><span>Race a friend down the same mountain. They join in their browser.</span></button>
+      <a id="trainingMode" href="training/"><b>AI training</b><span>Watch the agent ride, and set what it earns points for.</span></a>
+      <button id="soloMode" type="button"><b>Ride alone</b><span>Strawmen, sword and pistol, tricks, and no finish line.</span></button>
+    </nav>
     <div id="actions">
       <button id="primary" type="button" hidden>Play</button>
       <button id="restart" type="button" class="quiet" hidden>Start over</button>
       <button id="openMusic" type="button" class="quiet" hidden>Music</button>
+      <button id="toMenu" type="button" class="quiet" hidden>Main menu</button>
     </div>
+    <details id="keys">
+    <summary>Controls</summary>
     <dl id="controls">
       <div><dt>Move</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dd></div>
       <div><dt>Glide</dt><dd>Hold <kbd>Shift</kbd>and look to steer</dd></div>
       <div><dt>Jump</dt><dd><kbd>Space</kbd> every 2 seconds</dd></div>
       <div><dt>Tricks</dt><dd><kbd>E</kbd>in a glide, or with <kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dd></div>
       <div><dt>Spin</dt><dd>Turn all the way around in the air</dd></div>
-      <div><dt>Attack</dt><dd>Left mouse button</dd></div>
-      <div><dt>Aim, parry</dt><dd>Right mouse button</dd></div>
-      <div><dt>Swap, reload</dt><dd><kbd>1</kbd><kbd>2</kbd>or mouse wheel, <kbd>R</kbd></dd></div>
+      <div class="solo"><dt>Attack</dt><dd>Left mouse button</dd></div>
+      <div class="solo"><dt>Aim, parry</dt><dd>Right mouse button</dd></div>
+      <div class="solo"><dt>Swap, reload</dt><dd><kbd>1</kbd><kbd>2</kbd>or mouse wheel, <kbd>R</kbd></dd></div>
       <div><dt>Flashlight</dt><dd><kbd>T</kbd></dd></div>
-      <div><dt>Smoke</dt><dd><kbd>F</kbd> to light up, hold it to inhale</dd></div>
-      <div><dt>Shop</dt><dd><kbd>E</kbd>at a stall with a red flag</dd></div>
+      <div class="solo"><dt>Smoke</dt><dd><kbd>F</kbd> to light up, hold it to inhale</dd></div>
+      <div class="solo"><dt>Shop</dt><dd><kbd>E</kbd>at a stall with a red flag</dd></div>
       <div><dt>Music</dt><dd><kbd>M</kbd>to choose, <kbd>N</kbd>to skip</dd></div>
-      <div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div>
+      <div><dt>Menu</dt><dd><kbd>Esc</kbd></dd></div>
     </dl>
+    </details>
     <div id="settings">
       <label>Graphics
         <select id="quality">
@@ -72,6 +89,30 @@
     </div>
    </section>
 
+   <section id="race" hidden>
+    <h1 id="raceTitle">Online race</h1>
+    <p id="raceNote" class="lead" role="status"></p>
+    <form id="joinForm">
+      <label for="riderName">Your name</label>
+      <div class="line"><input id="riderName" type="text" maxlength="16" autocomplete="nickname" spellcheck="false"><button id="join" type="submit">Join</button></div>
+    </form>
+    <div id="lobby" hidden>
+      <ol id="finishers" class="riders" hidden></ol>
+      <div id="setup">
+        <button id="startRace" type="button">Start race</button>
+        <label>Length <select id="length"></select></label>
+      </div>
+      <h2>Riders here</h2>
+      <ul id="riders" class="riders"></ul>
+      <div id="invite" hidden>
+        <h2>Invite a friend</h2>
+        <p id="inviteNote"></p>
+        <div id="links"></div>
+      </div>
+    </div>
+    <button id="leaveRace" type="button" class="quiet">Main menu</button>
+   </section>
+
    <section id="shop" hidden>
     <h1>Cigarettes</h1>
     <p id="purse" class="lead"></p>
@@ -83,7 +124,7 @@
     <h1>Music</h1>
     <form id="addForm">
       <label for="link">Paste a YouTube link, or type a song to look it up</label>
-      <div><input id="link" type="text" autocomplete="off" spellcheck="false"><button id="add" type="submit">Add and play</button></div>
+      <div class="line"><input id="link" type="text" autocomplete="off" spellcheck="false"><button id="add" type="submit">Add and play</button></div>
     </form>
     <p id="status" role="status"></p>
     <ul id="tracks"></ul>

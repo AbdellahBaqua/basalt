@@ -96,6 +96,9 @@ export const sounds = {
     a?.noise({ frequency: 700, to: 2600, filter: 'bandpass', q: 0.7, duration: 0.5, attack: 0.12, volume: 0.24 });
   },
   bail: (a) => { a?.noise({ frequency: 1200, to: 200, duration: 0.4, volume: 0.5 }); a?.noise({ frequency: 900, filter: 'bandpass', q: 5, duration: 0.07, delay: 0.16, volume: 0.45 }); a?.noise({ frequency: 700, filter: 'bandpass', q: 5, duration: 0.07, delay: 0.34, volume: 0.3 }); },
+  // The start of a race: three low beeps and a high one.
+  count: (a, go) => a?.tone({ type: 'triangle', frequency: go ? 880 : 440, duration: go ? 0.6 : 0.16, volume: 0.22 }),
+  finish: (a) => { for (const [i, f] of [523, 659, 784, 1047].entries()) a?.tone({ type: 'triangle', frequency: f, duration: i === 3 ? 0.7 : 0.16, delay: i * 0.12, volume: 0.18 }); },
   click: (a, on) => a?.noise({ frequency: on ? 3100 : 2300, filter: 'bandpass', q: 6, duration: 0.03, volume: 0.35 }),
   coin: (a) => { a?.tone({ type: 'triangle', frequency: 1175, duration: 0.09, volume: 0.13 }); a?.tone({ type: 'triangle', frequency: 1568, duration: 0.2, delay: 0.07, volume: 0.13 }); },
   hurt: (a) => { a?.tone({ type: 'sawtooth', frequency: 150, to: 70, duration: 0.24, volume: 0.24 }); a?.noise({ frequency: 500, to: 120, duration: 0.2, volume: 0.6 }); },

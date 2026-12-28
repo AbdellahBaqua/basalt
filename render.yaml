@@ -1,0 +1,13 @@
+# Puts the game online at https://render.com, so that nobody has to host it on their own computer.
+# All settings: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: tallgrass
+    runtime: node
+    plan: free
+    # The closer to the players, the better the race. Also possible: oregon, ohio, virginia, singapore.
+    region: frankfurt
+    # There is nothing to install and nothing to build.
+    buildCommand: node --version
+    startCommand: node tools/serve.mjs --hosted
+    healthCheckPath: /

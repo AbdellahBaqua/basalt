@@ -4,17 +4,12 @@ import { PlayerInput } from './player.js';
 import { sounds } from './effects.js';
 import { BRANDS, Purse } from './shop.js';
 import { Music, parseLink, searchLink } from './music.js';
+import { $, el, updater } from './page.js';
+import { Online } from './race/online.js';
+import { hourOf } from './race/rules.js';
 
-const $ = (id) => document.getElementById(id);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const kmh = (speed) => Math.round(speed * 3.6);
-
-/** Creates an element: `el('button', { type: 'button', className: 'quiet' }, 'Text', child)`. */
-function el(tag, props = {}, ...children) {
-  const e = Object.assign(document.createElement(tag), props);
-  e.append(...children);
-  return e;
-}
 
 /** Browsers can block storage, in private windows for example. The game works without it. */
 const store = {
@@ -27,7 +22,9 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const purse = new Purse(store);
 const music = new Music({ mount: $('player'), store, onChange: showMusic });
 
-let engine, game, controls, state = 'loading', topSpeed = 0, toastTimer = 0, trickTimer = 0, pain = 0, atStall = false;
+let engine, game, controls, online, state = 'loading', topSpeed = 0, toastTimer = 0, trickTimer = 0, pain = 0, atStall = false;
+/** 'solo' or 'race'. A race is a game without strawmen and weapons, and nobody can pause it. */
+let mode = 'solo';
 /** True when a screen was opened in the middle of play, so that closing it goes straight back. */
 let fromPlay = false;
 const told = new Set();
@@ -35,7 +32,7 @@ const told = new Set();
 function setState(next) {
   state = document.body.dataset.state = next;
   engine.input.suspended = next !== 'playing';
-  engine.paused = next === 'paused';
+  engine.paused = next === 'paused' && mode !== 'race';
   if (next !== 'playing') engine.input.unlockPointer();
 }
 
@@ -62,14 +59,22 @@ function announce(text, detail = '', failed = false) {
   trickTimer = setTimeout(() => $('trick').classList.remove('on'), 1700);
 }
 
-/** With `next`, the time of day carries over from the game before, and so does the flashlight. */
-function newGame({ next = false } = {}) {
+/**
+ * With `next`, the time of day carries over from the game before, and so does the flashlight. `race` is for a race:
+ * `{ seed, lane }`.
+ */
+function newGame({ next = false, race = null } = {}) {
   const last = next ? game : null;
   engine.scene?.clear();
-  game = buildGame({ weather: last?.skies.memory });
+  mode = document.body.dataset.mode = race ? 'race' : 'solo';
+  game = buildGame(race ? { ...race, weather: { hour: hourOf(race.seed), change: Infinity } } : { weather: last?.skies.memory });
   const { scene, player, hero, eyes, hands, horde, tricks, flashlight } = game;
   flashlight.on = last?.flashlight.on ?? false;
-  controls = player.add(new PlayerInput({ hero, eyes, hands, tricks, flashlight }));
+  controls = game.controls = player.add(new PlayerInput({ hero, eyes, hands: race ? null : hands, tricks, flashlight }));
+  if (race) {
+    horde.spawning = game.skies.running = false;
+    hands.enabled = hands.right.active = hands.left.active = false;
+  }
   controls.sensitivity = Number($('mouse').value);
   eyes.motion = calm ? 0.25 : 1;
   hands.brand = purse.brand;
@@ -109,20 +114,25 @@ function newGame({ next = false } = {}) {
 // ---- Screens ----
 
 function show(name) {
-  for (const id of ['home', 'shop', 'music']) $(id).hidden = id !== name;
+  for (const id of ['home', 'race', 'shop', 'music']) $(id).hidden = id !== name;
   $('panel').scrollTop = 0;
 }
 
-function showHome({ heading, message, results = [], primary, restart = false }) {
+/** Without `primary`, the text of the main button, it is the main menu. `leave` is the text of the way back to there. */
+function showHome({ heading, message, results = [], primary = '', restart = false, leave = 'Main menu' }) {
   $('heading').textContent = heading;
   $('message').textContent = message;
   $('results').hidden = !results.length;
   $('results').replaceChildren(...results.map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value))));
   $('primary').textContent = primary;
-  $('primary').hidden = $('openMusic').hidden = false;
+  $('modes').hidden = primary !== '';
+  $('primary').hidden = $('toMenu').hidden = primary === '';
+  $('toMenu').textContent = leave;
+  $('openMusic').hidden = false;
   $('restart').hidden = !restart;
+  $('keys').open = primary !== '';
   show('home');
-  $('primary').focus({ preventScroll: true });
+  (primary ? $('primary') : $('raceMode')).focus({ preventScroll: true });
 }
 
 /** Opens the shop or the music screen, from play or from a menu. */
@@ -148,9 +158,38 @@ function title() {
   setState('title');
   showHome({
     heading: 'Tallgrass',
-    message: 'The field has no end, and the strawmen have come down off their poles. Ride the slopes, and keep your blade and your pistol close.',
-    primary: 'Play',
+    message: 'A mountainside of grass that only ever goes down.',
   });
+}
+
+// ---- Races ----
+
+/** The screen before and after a race. The address remembers it, so that the link for a friend leads straight here. */
+function lobby() {
+  engine.paused = false;
+  setState('lobby');
+  game.eyes.showcase = !calm;
+  history.replaceState(null, '', '#race');
+  show('race');
+  online.draw();
+  ($('joinForm').hidden ? $('startRace') : $('riderName')).focus({ preventScroll: true });
+}
+
+/** Leaves the race and the room, and goes back to the main menu. */
+function leaveRace() {
+  online.leave();
+  history.replaceState(null, '', location.pathname);
+  title();
+}
+
+/** Builds the land of a race, with the player at the start. */
+function beginRace({ seed }, { lane }) {
+  newGame({ race: { seed, lane } });
+  fromPlay = false;
+  setState('playing');
+  document.activeElement?.blur();
+  capture();
+  return game;
 }
 
 function play() {
@@ -169,13 +208,22 @@ function play() {
 
 async function capture() {
   const captured = await engine.input.lockPointer();
-  if (!captured && state === 'playing') hint('capture', 'Your browser didn\u2019t capture the mouse. Click the field to try again, or push the cursor to an edge to turn.', 7);
+  // Whoever didn't press the button that started the race has to click once before the browser hands over the mouse.
+  if (!captured && state === 'playing' && mode === 'race') toast('Click the field to steer with the mouse. Hold Shift to glide.', 6);
+  else if (!captured && state === 'playing') hint('capture', 'Your browser didn\u2019t capture the mouse. Click the field to try again, or push the cursor to an edge to turn.', 7);
 }
 
 function pause() {
   if (state !== 'playing' || game.hero.fallen) return;
   setState('paused');
-  showHome({ heading: 'Paused', message: `${plural(game.horde.felled, 'strawman', 'strawmen')} felled so far.`, primary: 'Resume', restart: true });
+  if (mode === 'race') {
+    const through = online.race?.time != null;
+    showHome({
+      heading: through ? 'You\u2019re through' : 'Still racing', message: through ? 'The others are still on their way.' : 'The race goes on while this is open.',
+      primary: 'Keep riding', leave: through ? 'Leave the race' : 'Give up the race',
+    });
+  }
+  else showHome({ heading: 'Paused', message: `${plural(game.horde.felled, 'strawman', 'strawmen')} felled so far.`, primary: 'Resume', restart: true });
 }
 
 function fallen() {
@@ -270,17 +318,17 @@ function setupMusic() {
 
 // ---- Every frame ----
 
-/** Writes to the page only when something changed, which is far cheaper than doing it every frame. */
-const shown = {};
-function update(key, value, apply) {
-  if (shown[key] === value) return;
-  shown[key] = value;
-  apply(value);
-}
+const update = updater();
 
 function onFrame(dt) {
   const { hero, hands, horde, scene, kiosks } = game, speed = hero.speedOverGround;
+  if (mode === 'race') online.onFrame(dt);
   if (state === 'playing') {
+    const fast = hero.gliding && speed > 3;
+    update('gliding', fast, (on) => $('pace').classList.toggle('on', on));
+    if (fast) update('pace', kmh(speed), (n) => { $('pace').textContent = `${n} km/h`; });
+  }
+  if (state === 'playing' && mode === 'solo') {
     topSpeed = Math.max(topSpeed, speed);
     pain = Math.max(0, pain - dt * 1.3);
     update('felled', horde.felled, (n) => { $('count').textContent = n; });
@@ -299,9 +347,6 @@ function onFrame(dt) {
     update('rounds', hands.rounds, (n) => { $('left').textContent = n; });
     update('aiming', hands.aim > 0.5, (on) => $('sight').classList.toggle('aiming', on));
     update('gap', Math.round(7 + hands._recoil * 14 + Math.min(speed, 14) * 0.6), (gap) => $('sight').style.setProperty('--gap', `${gap}px`));
-    const fast = hero.gliding && speed > 3;
-    update('gliding', fast, (on) => $('pace').classList.toggle('on', on));
-    if (fast) update('pace', kmh(speed), (n) => { $('pace').textContent = `${n} km/h`; });
     if (hero.gliding && speed > 9) hint('trick', 'Press E to pop the board and flip it. Hold A, S or D for other flips, and land clean for speed.', 7);
     atStall = !hero.gliding && !hero.fallen && kiosks.nearest(hero.body.position).distance < 3.4;
     update('stall', atStall, (on) => { $('prompt').hidden = !on; });
@@ -326,6 +371,15 @@ function setupPage() {
   Object.assign(engine.input.actions, {
     glide: ['ShiftLeft', 'ShiftRight', 'Pad6'], aim: ['Mouse2', 'Pad4'], smoke: ['KeyF', 'Pad2'], trick: ['KeyE', 'Pad3'],
   });
+  online = new Online({ store, engine, begin: beginRace, ended: lobby, announce });
+  $('raceMode').addEventListener('click', lobby);
+  $('leaveRace').addEventListener('click', leaveRace);
+  $('soloMode').addEventListener('click', play);
+  $('toMenu').addEventListener('click', () => {
+    if (mode !== 'race') { title(); return; }
+    online.quit();
+    lobby();
+  });
   $('primary').addEventListener('click', play);
   $('restart').addEventListener('click', () => { newGame(); state = 'title'; play(); });
   $('openMusic').addEventListener('click', () => open('music'));
@@ -337,7 +391,7 @@ function setupPage() {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'Escape') {
       if (state === 'playing') pause();
-      else if ($('home').hidden) back();
+      else if (!$('shop').hidden || !$('music').hidden) back();
       else if (state === 'paused') play();
     } else if (state === 'playing' && !game.hero.fallen) {
       if (e.code === 'KeyM') { e.preventDefault(); open('music'); } // Or the letter would land in the text box.
@@ -375,9 +429,10 @@ try {
   engine.onFrame = onFrame;
   setupPage();
   title();
+  if (location.hash === '#race') lobby();
   engine.start();
   // For poking around in the console.
-  window.game = { engine, music, purse, get now() { return game; }, play, pause };
+  window.game = { engine, music, purse, online, get now() { return game; }, play, pause };
 } catch (error) {
   console.error(error);
   document.body.dataset.state = 'error';

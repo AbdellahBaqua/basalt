@@ -144,13 +144,15 @@ export class PlayerInput extends Component {
   flashlight = null;
   /** Multiplies the speed of the mouse. */
   sensitivity = 1;
+  /** Before the start of a race: the player can look around, but not move. */
+  held = false;
 
   onUpdate(dt) {
-    const { input, canvas } = this.engine, { hero, eyes, hands } = this, m = input.mouse;
-    hero.stick.x = input.axis('moveX');
-    hero.stick.y = input.axis('moveY');
-    hero.glide = input.isDown('glide');
-    if (input.wasPressed('jump')) hero.jump();
+    const { input, canvas } = this.engine, { hero, eyes, hands, held } = this, m = input.mouse;
+    hero.stick.x = held ? 0 : input.axis('moveX');
+    hero.stick.y = held ? 0 : input.axis('moveY');
+    hero.glide = !held && input.isDown('glide');
+    if (!held && input.wasPressed('jump')) hero.jump();
     if (!input.suspended) {
       eyes.look(m.dx * 0.0021 * this.sensitivity, m.dy * 0.0021 * this.sensitivity);
       // Without a captured mouse the cursor runs into the edge of the window, so the edges keep turning the view.
@@ -163,12 +165,13 @@ export class PlayerInput extends Component {
       this.tricks?.do(x < -0.5 ? 'heelflip' : x > 0.5 ? 'shove' : y < -0.5 ? 'treflip' : 'kickflip');
     }
 
+    if (input.wasPressed('KeyT')) this.flashlight?.toggle();
+    if (!hands) return; // In a race they are empty.
     if (input.wasPressed('Digit1')) hands.take('pistol');
     if (input.wasPressed('Digit2')) hands.take('sword');
     if (input.wasPressed('KeyQ') || (!input.suspended && Math.abs(m.wheel) > 20)) hands.take(hands.holding === 'pistol' ? 'sword' : 'pistol');
     if (input.wasPressed('fire')) hands.attack();
     if (input.wasPressed('KeyR')) hands.reload();
-    if (input.wasPressed('KeyT')) this.flashlight?.toggle();
     hands.aiming = input.isDown('aim') || input.wasPressed('aim');
     if (input.wasPressed('smoke')) hands.smoke();
     hands.inhaling = input.isDown('smoke');

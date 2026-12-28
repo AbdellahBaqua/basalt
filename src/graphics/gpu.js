@@ -1,7 +1,11 @@
 import { UNITS, FIRST_CUSTOM_UNIT } from './shaders.js';
 
-/** Compiles and links a program and looks up its uniforms. Throws with the offending lines on failure. */
-export function createProgram(gl, vertexSource, fragmentSource, customSamplers = []) {
+/**
+ * Starts to build a program. Browsers build several at the same time, so start all that are needed before using the first:
+ * `program` and `uniforms` wait for the result. If the code has an error they throw with the offending lines, or, with
+ * `instead`, hand the error over and take the program that it returns.
+ */
+export function createProgram(gl, vertexSource, fragmentSource, samplers = [], instead = null) {
   const program = gl.createProgram();
   const shaders = [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]].map(([type, source]) => {
     const shader = gl.createShader(type);
@@ -11,8 +15,26 @@ export function createProgram(gl, vertexSource, fragmentSource, customSamplers =
     return shader;
   });
   gl.linkProgram(program);
+
+  let built = null;
+  const finish = () => {
+    if (built) return built;
+    try {
+      built = { program, uniforms: finishProgram(gl, program, shaders, [vertexSource, fragmentSource], samplers) };
+    } catch (error) {
+      if (!instead) throw error;
+      const other = instead(error);
+      built = { program: other.program, uniforms: other.uniforms };
+    }
+    return built;
+  };
+  return { samplers, get program() { return finish().program; }, get uniforms() { return finish().uniforms; } };
+}
+
+/** Waits for a program and looks up its uniforms. */
+function finishProgram(gl, program, shaders, sources, samplers) {
   if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
-    const logs = [vertexSource, fragmentSource].map((source, i) => {
+    const logs = sources.map((source, i) => {
       const log = gl.getShaderInfoLog(shaders[i]);
       return log && annotate(log, source);
     });
@@ -29,13 +51,13 @@ export function createProgram(gl, vertexSource, fragmentSource, customSamplers =
     const { name } = gl.getActiveUniform(program, i), location = gl.getUniformLocation(program, name);
     if (!location) continue; // Lives in the Frame block.
     uniforms[name] = location;
-    const custom = customSamplers.indexOf(name);
+    const custom = samplers.indexOf(name);
     if (custom >= 0) gl.uniform1i(location, FIRST_CUSTOM_UNIT + custom);
     else if (name in UNITS) gl.uniform1i(location, UNITS[name]);
   }
   const block = gl.getUniformBlockIndex(program, 'Frame');
   if (block !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, block, 0);
-  return { program, uniforms };
+  return uniforms;
 }
 
 /** Puts the source line next to each compiler message, since the final shader isn't in any file. */

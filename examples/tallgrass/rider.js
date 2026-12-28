@@ -1,8 +1,8 @@
-// The player as seen from outside, for watching an agent: a rider on the board, and a camera that follows.
-import { Component, Geometry, Material, MeshRenderer, Quat, Vec3, clamp, damp } from '../src/index.js';
+// The player as seen from outside, for watching an agent or racing a friend: a rider on the board, and a camera that follows.
+import { Component, Geometry, Material, MeshRenderer, Vec3, clamp, damp } from '../../src/index.js';
 
 const cloth = (color) => new Material({ color, matte: true });
-const jacket = cloth('#c2492c'), trousers = cloth('#2c3340'), skin = cloth('#96613f'), wool = cloth('#e7c375'), shoe = cloth('#efe9dc');
+const trousers = cloth('#2c3340'), skin = cloth('#96613f'), wool = cloth('#e7c375'), shoe = cloth('#efe9dc');
 
 const UP = new Vec3(0, 1, 0);
 const LEG = 0.44, ARM = 0.29;
@@ -12,8 +12,11 @@ export class Rider extends Component {
   hero = null;
   eyes = null;
   tricks = null;
+  /** Of the jacket. */
+  color = '#c2492c';
 
   onAttach() {
+    const jacket = cloth(this.color);
     const part = (geometry, material) => this.scene.create({ parent: this.entity, components: [new MeshRenderer({ geometry, material })] });
     const limb = (radius, length, material) => part(Geometry.capsule(radius, length + radius * 2, 12), material);
     this.torso = part(Geometry.roundedBox([0.25, 0.56, 0.4], 0.1, 3), jacket);

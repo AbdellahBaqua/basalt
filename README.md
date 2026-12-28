@@ -14,7 +14,7 @@ Then open one of these in Chrome, Edge or Firefox:
 
 | Address | What it is |
 | --- | --- |
-| http://localhost:5173 | **Tallgrass**: first person, an endless grassy mountainside, needs a keyboard and mouse |
+| http://localhost:5173 | **Tallgrass**: first person, an endless grassy mountainside, needs a keyboard and mouse. The menu leads to online races, AI training and riding alone |
 | http://localhost:5173/training/ | Watch a trained agent ride in Tallgrass |
 | http://localhost:5173/examples/lamplighter/ | **Lamplighter**: roll a marble from lamp to lamp |
 | http://localhost:5173/examples/hello.html | The smallest useful scene |
@@ -54,6 +54,48 @@ Play Tallgrass in a normal browser window. Previews built into other programs of
 **Music.** Paste a link to a YouTube video or playlist. Typing a song name opens YouTube's search in a new tab, where you copy the link; searching inside the game would need a Google API key. Songs play in YouTube's own player, which its rules require to stay visible. Nothing is loaded from YouTube until you play a song. Some videos can't be played outside YouTube, and the game says so.
 
 Coins, songs and settings are kept in the browser's local storage.
+
+## Race a friend
+
+Everyone opens the same address in a browser. Where the game runs decides how well a race works:
+
+| Where | Who can join | |
+| --- | --- | --- |
+| Hosted at Render | Anyone with the address, from anywhere | Always the same address, and no computer of yours has to be on |
+| `npm run host` | Anyone in the same Wi-Fi | |
+| `npm run online` | Anyone with the link, from anywhere | Good for showing the game to someone. Too slow for a race |
+
+**Hosting it.** [Render](https://render.com) has a free plan that this fits into, and `render.yaml` holds the settings.
+
+1. Push the project to GitHub.
+2. Open `https://render.com/deploy?repo=` followed by the address of your repository, sign in and confirm.
+3. When it is ready, Render shows the address of the game. Add `/#race` to it.
+
+It runs in Frankfurt; `region` in `render.yaml` changes that, and the closer it is to the players, the better. After 15 minutes without visitors it goes to sleep, and the next visit takes about a minute to wake it. Every push to GitHub puts the new version online. Any other host for Node.js works too, as long as it runs a single copy of `node tools/serve.mjs --hosted` that keeps going: the race room lives in its memory. Hosts that start a new copy whenever they like, such as Vercel, can put two players into two different rooms.
+
+**Racing.**
+
+1. Open the address, with `/#race` at the end. On your own computer it is http://localhost:5173/#race. Type your name and press Join.
+2. Send the address under "Invite a friend". Your friend opens it, types a name and joins.
+3. Choose the length and press Start race. If nobody plays on the server's own computer, whoever joined first does this.
+
+Everyone starts side by side on the same mountain, which is new for every race, and the first one through the gate wins. The finish goes right across the mountain, so any way down counts. Gliding and tricks work as usual; strawmen, weapons and stalls stay away. Riders go through each other. Up to 8 can take part, and whoever comes in the middle of a race joins the next one. A connection that breaks off has 15 seconds to come back. A race ends when everyone is through, or a minute or more after the first.
+
+**Lag.** Your own ride never waits for the network. The others are shown where they were about a tenth of a second ago, plus the time that messages take. The list of riders shows how long yours need to the server and back: under 100 ms is good, and over 300 ms the others will lag.
+
+**The link.** `npm run online` gets it from [localhost.run](https://localhost.run), a free service that needs no account and nothing installed besides `ssh`, which is part of Windows, macOS and most Linux systems. The game's traffic goes through that service, and it is slow: with 20 messages a second, each took several seconds. The link is new every time and can change while you play; the page shows the current one. It stops working when you press Ctrl+C.
+
+**What visitors can load.** The game's files (`index.html`, `src`, `examples` and `training`), and nothing else on the computer. Whoever knows the address can join the race.
+
+**Loading.** Each request through the link takes about half a second or more, so the server puts a page, its styles and all its modules into one compressed file of about 130 KB (`server/bundle.mjs`). It does so by itself, and again after every edit. The separate files can still be loaded as well.
+
+**In the same Wi-Fi.** The first time, Windows may ask whether Node.js may use the network: allow it for private networks. Some networks, such as those in schools and hotels, keep computers apart. Host the game at Render there.
+
+**While racing.** Keep the game's window in front. Browsers slow down pages that are covered or in the background, and the rider slows down with them while the clock runs on.
+
+If port 5173 is taken, add another one: `npm run online 5180`.
+
+To try races without a second person, run `node tests/friend.mjs` while the server runs: it joins as another rider.
 
 ## Train an agent to ride
 
@@ -98,7 +140,7 @@ There is nothing to install and no graphics card involved: it trains on the proc
 | `env.js` | The training environment and recordings |
 | `policy.js`, `ppo.js` | The neural networks, and the learning (PPO) |
 | `train.mjs`, `worker.mjs` | The training program and its threads |
-| `index.html`, `watch.js`, `panel.js`, `replay.js`, `rider.js` | The replay page and its settings panel |
+| `index.html`, `watch.js`, `panel.js`, `replay.js` | The replay page and its settings panel |
 
 Changing the actions or what the agent sees makes earlier agents unusable. Changing the land or the physics makes earlier recordings wrong.
 
@@ -139,7 +181,8 @@ A scene holds entities, and an entity holds components. A component can define `
 | `src/physics` | Rigid bodies, spheres, boxes, capsules, endless terrain, joints, raycasts, triggers, a character controller |
 | `src/audio`, `src/assets` | Sound in space, made-up sound effects, glTF models, skeletal animation |
 | `training` | The training environment, the learning and the replay page |
-| `examples`, `tests`, `tools` | The games, the tests, the local web server |
+| `server` | The web server, the race room, and the link for friends |
+| `examples`, `tests`, `tools` | The games, the tests, the commands that start things |
 
 ## Limits
 
@@ -147,4 +190,5 @@ A scene holds entities, and an entity holds components. A component can define `
 - Point and spot lights cast no shadows.
 - glTF files with morph targets or compression don't load. The glTF loader and skeletal animation have not been tried on many real models.
 - Agents train on the processor only.
+- In a race every rider's own computer works out their ride and measures their time. That keeps the game quick on slow connections, but it wouldn't stop a cheater.
 - Tallgrass has been checked up to 400 km from where you start, about 5 hours of gliding without a stop.

@@ -61,8 +61,10 @@ function ramps(x, z) {
   return height * side * side * (3 - 2 * side) * (along > 0 ? t * Math.sqrt(t) : t * t * (3 - 2 * t));
 }
 
-// Ponds lie in the cells that have no ramp.
+// Ponds lie in some of the cells that have no ramp.
 
+/** The share of those cells that gets one, if it isn't too steep there. */
+const PONDS = 0.33;
 /** Meters: the average radius of a pond, how deep it is, and how far around it the slope is leveled out. */
 const POND = { radius: 7.5, depth: 0.45, bank: 9.5 };
 /** What bends the shore: waves around it, `[how many, how high at most]`. Together they stay below a third of the radius. */
@@ -104,17 +106,13 @@ export class Terrain {
     this._shift = { x: random.range(-4e5, 4e5), z: random.range(-4e5, 4e5) };
     /** Mixed into the places of trees, rocks and stalls, so that those are new as well. */
     this.salt = Math.floor(random.next() * 2 ** 32);
-    /** Ponds and platforms by cell, once `furnish` was called. */
-    this._ponds = this._pads = null;
+    /** Ponds by cell, once `flood` was called. */
+    this._ponds = null;
   }
 
-  /**
-   * Adds ponds, and platforms in the sky behind the ramps. Agents train without them, on the land they have learned.
-   * The surroundings of `start` stay dry.
-   */
-  furnish(start) {
+  /** Adds ponds. Agents train without them, on the land they have learned. The surroundings of `start` stay dry. */
+  flood(start) {
     this._ponds = new Map();
-    this._pads = new Map();
     this._dry = { across: this._across(start.x, start.z), up: this._up(start.x, start.z) };
     this._asked = NaN;
     this._answer = null;
@@ -155,6 +153,7 @@ export class Terrain {
   _makePond(ix, iz) {
     if (rampIn(ix, iz)) return null;
     const random = new Random(hash(ix, iz, 61)), land = (a, u) => TILT * (u - this._shift.z) + hills(a, u);
+    if (random.next() >= PONDS) return null;
     // The most level of a few places, and none at all where it is steep. The banks stay inside the cell.
     let best = null, least = 0.34;
     for (let i = 0; i < 12; i++) {
@@ -198,46 +197,6 @@ export class Terrain {
       const { x, z } = this._place(pond.across + Math.cos(angle) * far, pond.up + Math.sin(angle) * far);
       return [x - middle.x, z - middle.z];
     });
-  }
-
-  /** The platforms within `reach` meters, seen from above: `{ x, y, z, n, next }`, with `n` from 1 to 3 and `y` at the top. */
-  padsNear(x, z, reach) {
-    const out = [], a = this._across(x, z), u = this._up(x, z);
-    if (!this._pads) return out;
-    // They lie up to 115 m below their ramp, and up to 17 m to its side.
-    for (let ix = Math.floor((a - reach - 17) / RAMP_CELL.x); ix <= (a + reach + 17) / RAMP_CELL.x; ix++) {
-      for (let iz = Math.floor((u - reach) / RAMP_CELL.z); iz <= (u + reach + 115) / RAMP_CELL.z; iz++) {
-        const key = cellKey(ix, iz);
-        let pads = this._pads.get(key);
-        if (!pads) this._pads.set(key, pads = this._makePads(ix, iz));
-        for (const pad of pads) if (Math.hypot(pad.x - x, pad.z - z) <= reach) out.push(pad);
-      }
-    }
-    return out;
-  }
-
-  /** The first one is where a jump from the lip leads. The next two lie to one side or the other, farther and farther up. */
-  _makePads(ix, iz) {
-    const ramp = rampIn(ix, iz);
-    if (!ramp) return [];
-    const random = new Random(hash(ix, iz, 71)), { middle, lip } = ramp, top = this._height(middle, lip);
-    const climb = Math.max(0, (top - this._height(middle, lip + 1.5)) / 1.5);
-    const aside = (least, most) => random.range(least, most) * (random.next() < 0.5 ? -1 : 1);
-    let a = middle + random.range(-1, 1), u = lip - 26, y = top + climb * 26 - 1.2;
-    const pads = [];
-    for (let i = 0; i < 3; i++) {
-      if (i > 0) {
-        const step = random.range(34, 42);
-        a += i === 1 ? aside(3.5, 6.5) : aside(5, 9);
-        u -= step;
-        y -= step * 0.1;
-      }
-      y = Math.max(y, this._height(a, u) + 3.6 + i * 2);
-      pads.push({ ...this._place(a, u), y, n: i + 1, next: null });
-    }
-    pads[0].next = pads[1];
-    pads[1].next = pads[2];
-    return pads;
   }
 
   rampAt(x, z) { return ramps(this._across(x, z), this._up(x, z)); }
@@ -537,7 +496,6 @@ export class Landmarks extends Component {
       !this.keep.some(({ position: p }) => Math.hypot(x - p.x, z - p.z) < 6) &&
       [0, 12, 24].every((d) => terrain.rampAt(x - down.x * d, z - down.z * d) === 0) &&
       terrain.shoreAt(x, z) > 1.5 && !(this.kiosks?.nearest({ x, z }).distance < 7);
-    const clearAbove = (x, z) => !terrain.padsNear(x, z, 8).length && clear(x, z);
     const rocks = random.next() < 0.45 ? random.int(1, 3) : 0;
     const [rx, rz] = spot();
     for (let i = 0; i < rocks; i++) {
@@ -546,14 +504,14 @@ export class Landmarks extends Component {
     }
     if (random.next() < 0.3) {
       const [x, z] = spot();
-      if (clearAbove(x, z)) out.push(this._tree(x, z, random.range(0.85, 1.35), random));
+      if (clear(x, z)) out.push(this._tree(x, z, random.range(0.85, 1.35), random));
     }
     if (!this.dense) return out;
     // From random numbers of their own, so that the ones above stay where they are.
     const more = new Random(hash(ix, iz, 51) ^ terrain.salt);
     for (let n = more.int(0, 2); n > 0; n--) {
       const [x, z] = spot(more);
-      if (clearAbove(x, z)) out.push(this._tree(x, z, more.range(0.85, 1.5), more));
+      if (clear(x, z)) out.push(this._tree(x, z, more.range(0.85, 1.5), more));
     }
     for (let n = more.int(0, 3); n > 0; n--) {
       const [x, z] = spot(more);

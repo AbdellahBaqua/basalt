@@ -10,7 +10,6 @@ import { Horde } from './strawman.js';
 import { Kiosks } from './shop.js';
 import { TOP_SPEED, Tricks } from './tricks.js';
 import { Skies } from './skies.js';
-import { Skyway } from './sky.js';
 import { Water } from './water.js';
 import { Rain } from './rain.js';
 import { Flashlight } from './flashlight.js';
@@ -61,11 +60,11 @@ const tmp = new Vec3();
 /**
  * Builds a whole new game. It needs no screen: the tests run it as it is. `seed` picks the land and which way it runs down,
  * a new one each time unless it is given. `weather` is the `memory` of another game's skies. `driver` is a component that
- * moves the player instead of the keyboard and mouse. It rides on the bare land that agents have learned on: without ponds,
- * platforms in the sky and the speed limit, and with fewer trees and rocks. Without `view`, only what the ride depends on is
- * built: the land, the player, the tricks and whatever stands in the way. `lane` is for races: the player starts that many
- * meters to the right of the usual place, looking straight down the mountain, and there are no stalls. `length` is that of
- * the race, in meters: weapons lie along the course.
+ * moves the player instead of the keyboard and mouse. It rides on the bare land that agents have learned on: without ponds
+ * and the speed limit, and with fewer trees and rocks. Without `view`, only what the ride depends on is built: the land, the
+ * player, the tricks and whatever stands in the way. `lane` is for races: the player starts that many meters to the right of
+ * the usual place, looking straight down the mountain, and there are no stalls. `length` is that of the race, in meters:
+ * weapons lie along the course.
  */
 export function buildGame({ scenery = true, view = true, weather = {}, seed = Math.floor(Math.random() * 2 ** 32), driver = null, lane = null, length = 0 } = {}) {
   const terrain = new Terrain(seed), { down } = terrain, racing = lane !== null;
@@ -75,7 +74,7 @@ export function buildGame({ scenery = true, view = true, weather = {}, seed = Ma
   });
   scene.terrain = terrain;
   const start = terrain.findStart(), full = driver === null;
-  if (full) terrain.furnish(start);
+  if (full) terrain.flood(start);
   const away = racing ? terrain.facing : firstView(terrain, start);
   const place = start.clone();
   if (racing) {
@@ -102,9 +101,7 @@ export function buildGame({ scenery = true, view = true, weather = {}, seed = Ma
   const landmarks = scene.create({ name: 'Landmarks', components: [new Landmarks({ focus: player, start, kiosks, keep: pickups, dense: full, reach: view ? 8 : 2 })] }).get(Landmarks);
   if (full) hero.obstacles = (x, z, visit) => landmarks.obstacles(x, z, visit);
   const addTricks = (options) => player.add(new Tricks({ hero, ...(full ? { top: TOP_SPEED } : {}), ...options }));
-  // After the tricks, so that nothing changes what a platform does to a rider in the same step.
-  const addSkyway = (options) => (full ? scene.create({ name: 'Skyway', components: [new Skyway({ hero, ...options })] }).get(Skyway) : null);
-  if (!view) return { scene, terrain, player, hero, tricks: addTricks(), skyway: addSkyway({ shown: false }), kiosks, landmarks, pickups, start };
+  if (!view) return { scene, terrain, player, hero, tricks: addTricks(), kiosks, landmarks, pickups, start };
 
   // The first light comes in low, and from one side of the first view: it shows the shape of the hills best.
   const light = scene.create({ name: 'Sun', components: [new Light({ type: 'directional' })] }).get(Light);
@@ -119,7 +116,7 @@ export function buildGame({ scenery = true, view = true, weather = {}, seed = Ma
 
   const horde = scene.create({ name: 'Horde', components: [new Horde({ hero, eyes, effects })] }).get(Horde);
   // Last on the player, so that it moves after the camera does.
-  const tricks = addTricks({ eyes, effects }), skyway = addSkyway({ eyes, effects });
+  const tricks = addTricks({ eyes, effects });
 
   if (scenery) {
     scene.create({ name: 'Land', components: [new Land({ focus: player })] });
@@ -146,7 +143,7 @@ export function buildGame({ scenery = true, view = true, weather = {}, seed = Ma
     eyes.shake(Math.min(speed / 90, 0.4));
   };
   eyes.onStep = () => sounds.step(scene.engine?.audio);
-  return { scene, terrain, player, hero, eyes, hands, flashlight, horde, effects, tricks, skyway, kiosks, landmarks, pickups, skies, start };
+  return { scene, terrain, player, hero, eyes, hands, flashlight, horde, effects, tricks, kiosks, landmarks, pickups, skies, start };
 }
 
 /** The direction with the longest drop, so the first thing the player sees is somewhere to go. */

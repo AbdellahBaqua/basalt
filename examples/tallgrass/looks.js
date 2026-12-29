@@ -232,23 +232,6 @@ export const water = new Material({
     s.alpha = mix(0.94, 0.65, shallow);`,
 });
 
-// ---- Platforms in the sky ----
-
-/** Meters. Forward is -Z, and the top is at height 0. */
-export const PAD = { width: 6, length: 9 };
-export const padShape = placed(Geometry.roundedBox([PAD.width, 0.3, PAD.length], 0.1, 2), [0, -0.15, 0]);
-/** Green, yellow and pink: the first, the second and the third behind a ramp. */
-export const padColors = [[0.12, 1, 0.4, 1], [1, 0.75, 0.08, 1], [1, 0.2, 0.6, 1]];
-/** A dark slab with a glowing edge, and arrows that run forward along it. */
-export const padGlow = new Material({
-  matte: true,
-  surface: `
-    float edge = max(abs(s.local.x) / ${(PAD.width / 2).toFixed(2)}, abs(s.local.z) / ${(PAD.length / 2).toFixed(2)});
-    float arrow = step(0.55, fract((s.local.z - abs(s.local.x)) * 0.4 + uTime * 1.5)) * step(abs(s.local.x), 2.1) * step(edge, 0.84);
-    s.emissive = s.albedo * (0.2 + 2.4 * smoothstep(0.88, 0.95, edge) + 1.3 * arrow);
-    s.albedo *= 0.15;`,
-});
-
 // ---- Rocks and trees ----
 
 export const rock = new Material({

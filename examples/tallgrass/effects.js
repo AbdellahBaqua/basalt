@@ -105,11 +105,6 @@ export const sounds = {
     a?.noise({ frequency: 1500, to: 260, duration: 0.5, attack: 0.01, volume: 0.2 + 0.6 * hard, q: 0.5 });
     a?.noise({ frequency: 3600, to: 1400, filter: 'bandpass', q: 0.8, duration: 0.8, attack: 0.05, delay: 0.05, volume: 0.1 + 0.22 * hard });
   },
-  // One of the platforms in the sky. Each is higher than the one before.
-  sky: (a, n) => {
-    for (const [i, f] of [392, 587].entries()) a?.tone({ type: 'triangle', frequency: f * 1.26 ** (n - 1), duration: 0.3, delay: i * 0.05, volume: 0.17 });
-    a?.noise({ frequency: 500, to: 3200, filter: 'bandpass', q: 0.8, duration: 0.6, attack: 0.06, volume: 0.32 });
-  },
   // A crack that rolls down the mountain.
   snipe: (a, position) => {
     a?.noise({ frequency: 7000, to: 300, duration: 0.42, volume: 0.8, q: 0.4, position });

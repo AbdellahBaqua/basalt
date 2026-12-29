@@ -47,9 +47,7 @@ Play Tallgrass in a normal browser window. Previews built into other programs of
 
 **Mountain.** The field drops 25 m for every 100 m in one direction, forever, and every run has a new direction, new hills and new ramps. Hit a ramp at speed and it throws you into the air. The other way is a walk uphill. `buildGame({ seed })` in `examples/tallgrass/game.js` brings back the same land each time.
 
-**Ponds.** Riding through one takes half of your speed: 200 km/h become 100. They measure about 7.5 m from the middle to the shore, each has a shape of its own, and they lie in new places on every mountain. Go around them, or jump over.
-
-**Sky platforms.** Three of them hang in the air behind every ramp: green, yellow and pink. Press Space right at the lip to reach the first one. Each adds 30 km/h and throws you just far enough for the next, but only in the direction you look, so look at the next one when you touch one. Miss it and you fall.
+**Ponds.** Riding through one takes half of your speed: 200 km/h become 100. They measure about 7.5 m from the middle to the shore, each has a shape of its own, and they lie in new places on every mountain. They are rare: `PONDS` in `examples/tallgrass/land.js` sets how many there are. Go around them, or jump over.
 
 **Trees and rocks.** All of them are solid, treetops included. Riding straight into one stops you; brushing past one costs a little speed.
 
@@ -127,7 +125,7 @@ npm run train -- --name first
 
 There is nothing to install and no graphics card involved: it trains on the processor, with all threads but one. Ctrl+C stops it and keeps what it has learned.
 
-Agents ride on the bare mountain: without ponds, sky platforms and the speed limit, and with fewer trees and rocks than people get. Those came later, and agents that were trained before them wouldn't know what to do.
+Agents ride on the bare mountain: without ponds and the speed limit, and with fewer trees and rocks than people get. Those came later, and agents that were trained before them wouldn't know what to do.
 
 | Option | Does |
 | --- | --- |
